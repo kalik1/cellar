@@ -5,13 +5,17 @@
  * classes or CSI drivers the backup's volumes need that this cluster lacks.
  *
  * Objects are checked with one list per kind and target namespace (the
- * kinds from API discovery), at most 40 lists. Cluster-wide objects (CRDs,
- * cluster roles, storage classes) are checked too, one list per kind, on
- * their own budget of 30 lists, so they never push the namespaced checks
- * out: namespace mapping does not rename them, so they are the originals'
- * own. Not Namespaces (mapped) nor PersistentVolumes (Velero handles each
- * volume by itself). What was not checked (refused, or past a budget) is
- * said, with how many kinds, and never claimed absent.
+ * kinds from API discovery), at most 150 lists: a whole-cluster backup of
+ * a small cluster needs about 110. Cluster-wide objects (CRDs, cluster
+ * roles, storage classes) are checked too, one list per kind, on their own
+ * budget of 30 lists, so they never push the namespaced checks out:
+ * namespace mapping does not rename them, so they are the originals' own.
+ * Not Namespaces (mapped) nor PersistentVolumes (Velero handles each
+ * volume by itself). At most 6 requests are in flight, for every check
+ * together (a check started again when the mapping changes waits for the
+ * same slots), so the API server is not flooded. What was not checked
+ * (refused, or past a budget) is said, with how many kinds, and never
+ * claimed absent.
  */
 
 import { kget } from '../../api/client';
@@ -38,8 +42,27 @@ export interface ConflictReport {
 }
 
 /** Lists Cellar makes at most: one per kind and target namespace; one per cluster-wide kind, on its own budget. */
-export const MAX_LISTS = 40;
+export const MAX_LISTS = 150;
 export const MAX_CLUSTER_LISTS = 30;
+/** Requests (discovery and lists) in flight at most, for every check together. */
+export const MAX_IN_FLIGHT = 6;
+
+let inFlight = 0;
+const waiting: (() => void)[] = [];
+
+/** Runs `fn` in one of the MAX_IN_FLIGHT slots: one queue for the module, so two checks share it. */
+async function inSlot<T>(fn: () => Promise<T>): Promise<T> {
+  // A slot freed while someone waits is handed over (inFlight stays), else taken here.
+  if (inFlight < MAX_IN_FLIGHT) inFlight++;
+  else await new Promise<void>(resolve => waiting.push(resolve));
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else inFlight--;
+  }
+}
 
 /** "apps/v1/Deployment" → its API path and the kind. */
 function split(gvk: string): { gv: string; kind: string } {
@@ -118,33 +141,35 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
     report.unknown.push(`${kinds(cutCluster.length)} cluster-wide: past the ${MAX_CLUSTER_LISTS} lists Cellar makes for them`);
   }
   await Promise.all(
-    work.map(async g => {
-      const { gv, kind } = split(g.gvk);
-      const served = await kindsOf(gv);
-      if (!served) {
-        unchecked.add(g.namespace);
-        report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: the cluster did not say whether it serves ${gv}`);
-        return;
-      }
-      const info = served.get(kind);
-      if (!info) {
-        report.unknown.push(`${kind} (${gv}): not served by this cluster`);
-        return;
-      }
-      if (!g.namespace && info.namespaced) return;
-      const base = gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`;
-      const path = g.namespace ? `${base}/namespaces/${encodeURIComponent(g.namespace)}/${info.plural}` : `${base}/${info.plural}`;
-      try {
-        const list = await kget<{ items?: Obj[] }>(path);
-        report.checked++;
-        const found = (list.items ?? []).map(o => o.metadata.name).filter(n => g.names.has(n));
-        if (found.length) report.conflicts.push({ gvk: g.gvk, kind, namespace: g.namespace, names: found.sort() });
-      } catch (e) {
-        const status = (e as { status?: number }).status;
-        unchecked.add(g.namespace);
-        report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: ${status === 403 ? 'your role cannot list them' : 'could not be listed'}`);
-      }
-    })
+    work.map(g =>
+      inSlot(async () => {
+        const { gv, kind } = split(g.gvk);
+        const served = await kindsOf(gv);
+        if (!served) {
+          unchecked.add(g.namespace);
+          report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: the cluster did not say whether it serves ${gv}`);
+          return;
+        }
+        const info = served.get(kind);
+        if (!info) {
+          report.unknown.push(`${kind} (${gv}): not served by this cluster`);
+          return;
+        }
+        if (!g.namespace && info.namespaced) return;
+        const base = gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`;
+        const path = g.namespace ? `${base}/namespaces/${encodeURIComponent(g.namespace)}/${info.plural}` : `${base}/${info.plural}`;
+        try {
+          const list = await kget<{ items?: Obj[] }>(path);
+          report.checked++;
+          const found = (list.items ?? []).map(o => o.metadata.name).filter(n => g.names.has(n));
+          if (found.length) report.conflicts.push({ gvk: g.gvk, kind, namespace: g.namespace, names: found.sort() });
+        } catch (e) {
+          const status = (e as { status?: number }).status;
+          unchecked.add(g.namespace);
+          report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: ${status === 403 ? 'your role cannot list them' : 'could not be listed'}`);
+        }
+      })
+    )
   );
   report.conflicts.sort((a, b) => a.namespace.localeCompare(b.namespace) || a.kind.localeCompare(b.kind));
   report.unchecked = [...unchecked].sort();

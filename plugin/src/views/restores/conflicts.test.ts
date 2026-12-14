@@ -1,26 +1,38 @@
 // What a restore finds in place: namespaced objects where the mapping puts them, and the backup's
 // cluster-wide objects, which keep their names whatever the mapping (review B7).
 
-const api = vi.hoisted(() => ({ paths: [] as string[], lists: {} as Record<string, string[]> }));
-// Two made-up groups with many kinds, for the list budgets: 45 namespaced kinds, 35 cluster-wide ones.
+const api = vi.hoisted(() => ({ paths: [] as string[], lists: {} as Record<string, string[]>, slow: false, inFlight: 0, maxInFlight: 0 }));
+// Two made-up groups with many kinds, for the list budgets: 80 namespaced kinds, 35 cluster-wide ones.
 const many = (prefix: string, n: number, namespaced: boolean) => Array.from({ length: n }, (_, i) => ({ name: `${prefix.toLowerCase()}${i}s`, kind: `${prefix}${i}`, namespaced }));
 vi.mock('../../api/client', () => ({
   kget: async (path: string) => {
     api.paths.push(path);
-    if (path === '/apis/example.com/v1') return { resources: many('Widget', 45, true) };
-    if (path === '/apis/cluster.example.com/v1') return { resources: many('Gadget', 35, false) };
-    if (path.startsWith('/apis/example.com/v1/namespaces/') || path.startsWith('/apis/cluster.example.com/v1/')) return { items: [] };
-    if (path === '/apis/broken.example.com/v1') throw Object.assign(new Error('Service Unavailable'), { status: 503 });
-    if (path === '/apis/apiextensions.k8s.io/v1') return { resources: [{ name: 'customresourcedefinitions', kind: 'CustomResourceDefinition', namespaced: false }] };
-    if (path === '/apis/rbac.authorization.k8s.io/v1')
-      return { resources: [{ name: 'clusterroles', kind: 'ClusterRole', namespaced: false }, { name: 'roles', kind: 'Role', namespaced: true }] };
-    if (path === '/api/v1') return { resources: [{ name: 'configmaps', kind: 'ConfigMap', namespaced: true }, { name: 'namespaces', kind: 'Namespace', namespaced: false }, { name: 'persistentvolumes', kind: 'PersistentVolume', namespaced: false }] };
-    if (path in api.lists) return { items: api.lists[path].map(name => ({ metadata: { name } })) };
-    throw Object.assign(new Error('Forbidden'), { status: 403 });
+    // Requests in flight: each one held open for a few milliseconds when `slow`.
+    api.inFlight++;
+    api.maxInFlight = Math.max(api.maxInFlight, api.inFlight);
+    try {
+      if (api.slow) await new Promise(resolve => setTimeout(resolve, 3));
+      return answer(path);
+    } finally {
+      api.inFlight--;
+    }
   },
 }));
 
-import { clusterWideWords, findObjectConflicts, foundIn } from './conflicts';
+function answer(path: string) {
+  if (path === '/apis/example.com/v1') return { resources: many('Widget', 80, true) };
+  if (path === '/apis/cluster.example.com/v1') return { resources: many('Gadget', 35, false) };
+  if (path.startsWith('/apis/example.com/v1/namespaces/') || path.startsWith('/apis/cluster.example.com/v1/')) return { items: [] };
+  if (path === '/apis/broken.example.com/v1') throw Object.assign(new Error('Service Unavailable'), { status: 503 });
+  if (path === '/apis/apiextensions.k8s.io/v1') return { resources: [{ name: 'customresourcedefinitions', kind: 'CustomResourceDefinition', namespaced: false }] };
+  if (path === '/apis/rbac.authorization.k8s.io/v1')
+    return { resources: [{ name: 'clusterroles', kind: 'ClusterRole', namespaced: false }, { name: 'roles', kind: 'Role', namespaced: true }] };
+  if (path === '/api/v1') return { resources: [{ name: 'configmaps', kind: 'ConfigMap', namespaced: true }, { name: 'namespaces', kind: 'Namespace', namespaced: false }, { name: 'persistentvolumes', kind: 'PersistentVolume', namespaced: false }] };
+  if (path in api.lists) return { items: api.lists[path].map(name => ({ metadata: { name } })) };
+  throw Object.assign(new Error('Forbidden'), { status: 403 });
+}
+
+import { clusterWideWords, findObjectConflicts, foundIn, MAX_IN_FLIGHT, MAX_LISTS } from './conflicts';
 
 const row = (gvk: string, name: string, namespace = '') => ({ gvk, kind: gvk.split('/').pop() as string, namespace, name });
 const rows = [
@@ -33,6 +45,8 @@ const rows = [
 
 beforeEach(() => {
   api.paths = [];
+  api.slow = false;
+  api.maxInFlight = 0;
   api.lists = {
     '/apis/apiextensions.k8s.io/v1/customresourcedefinitions': ['widgets.example.com', 'other'],
     '/apis/rbac.authorization.k8s.io/v1/clusterroles': ['admin'],
@@ -65,27 +79,58 @@ describe('findObjectConflicts', () => {
     expect(foundIn(r, 'shop-restored')).toBe(0);
   });
 
-  it('kinds past the 40 lists of the target namespaces are not checked, said with their number; the cluster-wide kinds keep their own budget', async () => {
-    const big = [...rows, ...Array.from({ length: 45 }, (_, i) => row(`example.com/v1/Widget${i}`, `w${i}`, 'shop'))];
-    const r = await findObjectConflicts(big, ns => (ns === 'shop' ? 'shop-restored' : null), new Set(['shop-restored']), { clusterScoped: true });
-    // 46 namespaced kinds (ConfigMap and 45 widgets): 40 listed, 6 left out. The 2 cluster-wide kinds are all listed.
-    expect(r.cut).toEqual({ namespaced: 6, clusterWide: 0 });
-    expect(r.checked).toBe(42);
+  // 45 widget kinds in four target namespaces: 180 lists, past the 150.
+  const nss = ['shop', 'n2', 'n3', 'n4'];
+  const widgets = Array.from({ length: 45 }, (_, i) => nss.map(n => row(`example.com/v1/Widget${i}`, `w${i}`, n))).flat();
+  const toTargets = (ns: string) => (ns === 'shop' ? 'shop-restored' : ns);
+  const targets = new Set(['shop-restored', 'n2', 'n3', 'n4']);
+
+  it('kinds past the 150 lists of the target namespaces are not checked, said with their number; the cluster-wide kinds keep their own budget', async () => {
+    expect(MAX_LISTS).toBe(150);
+    const r = await findObjectConflicts([...rows, ...widgets], toTargets, targets, { clusterScoped: true });
+    // 181 namespaced lists (shop's ConfigMap, then 45 widget kinds in 4 namespaces): 150 listed, 31 left out
+    // (Widget37 in 3 namespaces, Widget38 to Widget44 in 4). The 2 cluster-wide kinds are all listed.
+    expect(r.cut).toEqual({ namespaced: 31, clusterWide: 0 });
+    expect(r.checked).toBe(152);
+    expect(api.paths.filter(p => p.includes('/namespaces/'))).toHaveLength(150);
     expect(api.paths).toContain('/apis/apiextensions.k8s.io/v1/customresourcedefinitions');
     expect(api.paths).toContain('/apis/rbac.authorization.k8s.io/v1/clusterroles');
-    expect(r.unknown).toEqual(['6 kinds in shop-restored: past the 40 lists Cellar makes in the target namespaces']);
-    expect(r.unchecked).toEqual(['shop-restored']);
+    expect(r.unknown).toEqual(['8 kinds in n2, n3, n4, shop-restored (31 lists): past the 150 lists Cellar makes in the target namespaces']);
+    expect(r.unchecked).toEqual(['n2', 'n3', 'n4', 'shop-restored']);
     // None found among the checked ones: the namespace is not called free of them.
     expect(foundIn(r, 'shop-restored')).toBeUndefined();
     expect(clusterWideWords(r)).toBe('Here: CustomResourceDefinition widgets.example.com.');
   });
 
+  it('a whole-cluster restore of the devlab size (107 lists) is checked in full', async () => {
+    const r = await findObjectConflicts(widgets.slice(0, 107), toTargets, targets);
+    expect(r.cut.namespaced).toBe(0);
+    expect(r.checked).toBe(107);
+    expect(r.unknown).toEqual([]);
+    expect(foundIn(r, 'shop-restored')).toBe(0);
+  });
+
   it('a kind cut in several namespaces is one kind, and the lists are counted', async () => {
-    const two = Array.from({ length: 21 }, (_, i) => ['shop', 'wiki'].map(n => row(`example.com/v1/Widget${i}`, `w${i}`, n))).flat();
+    const two = Array.from({ length: 76 }, (_, i) => ['shop', 'wiki'].map(n => row(`example.com/v1/Widget${i}`, `w${i}`, n))).flat();
     const r = await findObjectConflicts(two, ns => ns, new Set(['shop', 'wiki']));
-    // 42 lists (21 kinds in 2 namespaces): 40 listed, the last 2 left out, one kind in each namespace.
+    // 152 lists (76 kinds in 2 namespaces): 150 listed, the last 2 left out, one kind in each namespace.
     expect(r.cut.namespaced).toBe(2);
-    expect(r.unknown).toEqual(['1 kind in shop, wiki (2 lists): past the 40 lists Cellar makes in the target namespaces']);
+    expect(r.unknown).toEqual(['1 kind in shop, wiki (2 lists): past the 150 lists Cellar makes in the target namespaces']);
+  });
+
+  it(`at most ${MAX_IN_FLIGHT} requests in flight, and that many used`, async () => {
+    api.slow = true;
+    const r = await findObjectConflicts([...rows, ...widgets], toTargets, targets, { clusterScoped: true });
+    expect(r.checked).toBe(152);
+    expect(MAX_IN_FLIGHT).toBe(6);
+    expect(api.maxInFlight).toBe(MAX_IN_FLIGHT);
+  });
+
+  it('two checks at once (the mapping changed while one ran) share the same slots', async () => {
+    api.slow = true;
+    const [a, b] = await Promise.all([findObjectConflicts(widgets, toTargets, targets), findObjectConflicts(widgets, ns => ns, new Set(nss))]);
+    expect([a.checked, b.checked]).toEqual([150, 150]);
+    expect(api.maxInFlight).toBe(MAX_IN_FLIGHT);
   });
 
   it('cluster-wide kinds past their 30 lists: never "None of them exists now"', async () => {
