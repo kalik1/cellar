@@ -18,7 +18,7 @@ import TextField from '@mui/material/TextField';
 import React from 'react';
 import { VeleroData } from '../../api/velero';
 import { count } from '../../model/format';
-import { credentialsFile, credentialsSecret, defaultChange, dependents } from '../../model/locationSpec';
+import { credentialsFile, credentialsSecret, defaultChange, dependents, ownSecretName, secretsInUse } from '../../model/locationSpec';
 import { BackupStorageLocation, Obj } from '../../model/types';
 import { hrefFor, View } from '../../shell/nav';
 import { ChangeStep, previewChange } from '../../ui/ChangeDialog';
@@ -30,6 +30,30 @@ import { unsetDefault } from './save';
 export const MANAGE = 'Your role cannot change storage locations (cellar-admin)';
 export const manageReason = (v: VeleroData) => (v.permissions.manageLocations === false ? MANAGE : null);
 export const secretsReason = (v: VeleroData) => (v.permissions.writeSecrets === false ? "Your role cannot write credentials in Velero's namespace (cellar-admin)" : null);
+
+/** The Secrets Velero's server and node agents use (their credentials: the default of every location that names none). */
+export const serverSecrets = (v: VeleroData): string[] => [...new Set([...v.server.secrets, ...v.nodeAgents.secrets])];
+
+/**
+ * Where Replace credentials writes, and how: the location's own Secret
+ * (replace its key), or, when it names none or shares it with other
+ * locations, a new one of its own under a name nobody uses (then the
+ * location points at it). `serverMounted`: the target is the Secret
+ * Velero's pods use.
+ */
+export function credentialsTarget(v: Pick<VeleroData, 'locations' | 'snapshotLocations'>, l: BackupStorageLocation, podSecrets: string[]): { secretName: string; key: string; shared: string[]; pointAt: boolean; serverMounted: boolean } {
+  const dep = dependents(l.metadata.name, { backups: [], schedules: [], locations: v.locations.items, snapshotLocations: v.snapshotLocations.items });
+  const shared = dep.secretShared;
+  const current = l.spec?.credential?.name;
+  const own = !current || shared.length > 0;
+  // A Secret of its own: never one another location, a snapshot location or Velero's pods use.
+  const secretName = own ? ownSecretName(l.metadata.name, secretsInUse({ locations: v.locations.items, snapshotLocations: v.snapshotLocations.items, podSecrets }, l.metadata.name)) : current!;
+  const key = own ? 'cloud' : l.spec!.credential!.key;
+  return { secretName, key, shared, pointAt: current !== secretName || l.spec?.credential?.key !== key, serverMounted: podSecrets.includes(secretName) };
+}
+
+/** Whether Delete location may offer to delete its Secret: never one another location uses, nor the one Velero's pods mount (the server's own credentials). */
+export const mayDeleteSecret = (secret: string | undefined, sharedWith: string[], podSecrets: string[]): boolean => !!secret && !sharedWith.length && !podSecrets.includes(secret);
 
 /** A location's page; one named like a route word ("new", "vsl") always carries its tab. */
 export function locationLink(name: string, tab?: string): string {
@@ -62,15 +86,13 @@ function CredentialsDialog({ v, l, onClose }: { v: VeleroData; l: BackupStorageL
   const t = useTokens();
   const [ak, setAk] = React.useState('');
   const [sk, setSk] = React.useState('');
-  const dep = dependents(l.metadata.name, { backups: [], schedules: [], locations: v.locations.items, snapshotLocations: v.snapshotLocations.items });
-  const shared = dep.secretShared.length > 0;
-  const own = `${l.metadata.name}-credentials`.slice(0, 253);
-  const secretName = !l.spec?.credential?.name || shared ? own : l.spec.credential.name;
-  const key = !l.spec?.credential?.name || shared ? 'cloud' : l.spec.credential.key;
+  const target = credentialsTarget(v, l, serverSecrets(v));
+  const { secretName, key, pointAt, serverMounted } = target;
+  const shared = target.shared.length > 0;
+  const dep = { secretShared: target.shared };
   const profile = l.spec?.config?.profile || 'default';
   const next = () => {
     const secret = credentialsSecret(secretName, v.ns, credentialsFile(ak, sk, profile), key);
-    const pointAt = l.spec?.credential?.name !== secretName || l.spec?.credential?.key !== key;
     const steps: ChangeStep[] = [];
     let main: { op: 'update' | 'create'; before?: Obj | null; after: Obj };
     if (pointAt) {
@@ -89,6 +111,7 @@ function CredentialsDialog({ v, l, onClose }: { v: VeleroData; l: BackupStorageL
             ? `Its credentials were shared with ${dep.secretShared.join(', ')}: Cellar writes a Secret of its own, ${secretName}, and points the location at it. The others keep theirs.`
             : `Cellar writes the Secret ${secretName} and points the location at it.`
           : `Cellar replaces the key ${key} of the Secret ${secretName}, blind (never read back or shown): its other keys stay.`,
+        ...(serverMounted ? [`${secretName} is the Secret Velero's server mounts: its credentials, used by every location that names none. They change for those too.`] : []),
         "Velero uses them at its next check of the location (every minute by default): Available means the bucket answered.",
       ],
       note: 'Secrets are written without reading them back; Cellar never shows their values.',
@@ -106,7 +129,13 @@ function CredentialsDialog({ v, l, onClose }: { v: VeleroData; l: BackupStorageL
         </Box>
         {shared && (
           <Notice tone="warn">
-            Its Secret <Mono>{l.spec?.credential?.name}</Mono> is also used by {dep.secretShared.join(', ')}: Cellar writes a new one for this location only.
+            Its Secret <Mono>{l.spec?.credential?.name}</Mono> is also used by {dep.secretShared.join(', ')}: Cellar writes a new one for this location only, <Mono>{secretName}</Mono>.
+          </Notice>
+        )}
+        {serverMounted && (
+          <Notice tone="warn" title="This is Velero's own credentials Secret">
+            Velero&apos;s server mounts <Mono>{secretName}</Mono>: its key <Mono>{key}</Mono> holds the credentials of every location that names no Secret. Replacing it changes them for
+            those locations too.
           </Notice>
         )}
         <TextField size="small" label="Access key ID" value={ak} onChange={e => setAk(e.target.value)} autoComplete="off" inputProps={{ spellCheck: false, id: 'cred-ak' }} />
@@ -139,7 +168,8 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
   const name = l.metadata.name;
   const d = dependents(name, { backups: v.backups.items, schedules: v.schedules.items, locations: v.locations.items, snapshotLocations: v.snapshotLocations.items });
   const repos = v.repositories.items.filter(r => r.spec?.backupStorageLocation === name);
-  const canDropSecret = !!d.secret && !d.secretShared.length;
+  const mounted = !!d.secret && serverSecrets(v).includes(d.secret);
+  const canDropSecret = mayDeleteSecret(d.secret, d.secretShared, serverSecrets(v));
   let dropSecret = false;
   let forget = false;
   if (d.backups.length || canDropSecret) {
@@ -195,6 +225,7 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
         : `Its ${count(repos.length, 'volume data repository record')} ${repos.length === 1 ? 'stays' : 'stay'} (velero backup-location delete would remove them); the repositories' data stays in the bucket.`
     );
   if (dropSecret) consequences.push(`Its credentials Secret ${d.secret} is deleted too.`);
+  else if (mounted) consequences.push(`Its credentials Secret ${d.secret} stays: Velero's server mounts it.`);
   // The location goes first: while it exists, Velero's backup sync would list the forgotten backups again.
   const others: ChangeStep[] = [
     ...(forget ? d.backups.map(b => ({ op: 'delete' as const, before: named('velero.io/v1', 'Backup', b), when: 'after' as const })) : []),

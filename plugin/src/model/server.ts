@@ -60,6 +60,8 @@ export interface Plugin {
 export interface NodeAgents {
   /** The DaemonSet exists. */
   present: boolean;
+  /** Secrets its pods use (volumes, env): the server's credentials, for locations that name none. */
+  secrets: string[];
   desired: number;
   ready: number;
   flags: Flags;
@@ -100,6 +102,8 @@ export interface ServerInfo {
     repoMaintenance?: string;
     backupRepository?: string;
   };
+  /** Secrets the server's pod uses (volumes, env): its credentials, the default of every location that names none. */
+  secrets: string[];
   /** Installed by a Helm release (its name), and whether the k4all operator applies the Deployment. */
   helmRelease?: string;
   k4all: boolean;
@@ -125,6 +129,25 @@ function pluginName(c: any): string {
   const img: string = c?.image ?? '';
   const repo = img.split('@')[0].replace(/:[^/:]*$/, '');
   return repo.split('/').pop() || c?.name || 'plugin';
+}
+
+/**
+ * The Secrets a pod template uses: secret and projected volumes, env and
+ * envFrom of every container. The Helm chart and `velero install` mount the
+ * server's credentials (cloud-credentials, or the release's Secret) so.
+ */
+export function podSecrets(template: any): string[] {
+  const spec = template?.spec ?? {};
+  const out = new Set<string>();
+  for (const v of spec.volumes ?? []) {
+    if (v?.secret?.secretName) out.add(v.secret.secretName);
+    for (const src of v?.projected?.sources ?? []) if (src?.secret?.name) out.add(src.secret.name);
+  }
+  for (const c of [...(spec.initContainers ?? []), ...(spec.containers ?? [])]) {
+    for (const e of c?.env ?? []) if (e?.valueFrom?.secretKeyRef?.name) out.add(e.valueFrom.secretKeyRef.name);
+    for (const e of c?.envFrom ?? []) if (e?.secretRef?.name) out.add(e.secretRef.name);
+  }
+  return [...out].sort();
 }
 
 export function serverInfo(d: Obj | null | undefined): ServerInfo {
@@ -165,6 +188,7 @@ export function serverInfo(d: Obj | null | undefined): ServerInfo {
       repoMaintenance: flagStr(flags, 'repo-maintenance-job-configmap'),
       backupRepository: flagStr(flags, 'backup-repository-configmap'),
     },
+    secrets: podSecrets(d?.spec?.template),
     helmRelease: labels['app.kubernetes.io/managed-by'] === 'Helm' ? labels['app.kubernetes.io/instance'] ?? 'velero' : undefined,
     k4all: ownedByK4all(d, 'spec.template.spec.containers'),
   };
@@ -177,6 +201,7 @@ export function nodeAgents(ds: Obj | null | undefined): NodeAgents {
   const flags = parseFlags([...(c?.command ?? []), ...(c?.args ?? [])]);
   return {
     present: !!ds,
+    secrets: podSecrets(ds?.spec?.template),
     desired: ds?.status?.desiredNumberScheduled ?? 0,
     ready: ds?.status?.numberReady ?? 0,
     flags,

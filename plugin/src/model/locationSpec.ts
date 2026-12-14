@@ -257,6 +257,29 @@ export function defaultChange(locations: BackupStorageLocation[], name: string):
   };
 }
 
+/**
+ * A name for a location's own credentials Secret: `<location>-credentials`,
+ * else with -2, -3… when another location, a snapshot location or Velero's
+ * pods use that name (writing there would change their credentials).
+ */
+export function ownSecretName(location: string, taken: string[]): string {
+  const base = `${location}-credentials`.slice(0, 240);
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  let n = 2;
+  while (used.has(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
+}
+
+/** Every Secret name the locations, snapshot locations and Velero's pods use, but `except` location's own reference. */
+export function secretsInUse(o: { locations: BackupStorageLocation[]; snapshotLocations: Obj[]; podSecrets: string[] }, except?: string): string[] {
+  return [
+    ...o.locations.filter(l => l.metadata.name !== except).map(l => l.spec?.credential?.name),
+    ...o.snapshotLocations.map(l => l.spec?.credential?.name),
+    ...o.podSecrets,
+  ].filter((x): x is string => !!x);
+}
+
 /** What depends on a location: its backups, the schedules that name it, the Secret it uses and who else uses that. */
 export function dependents(name: string, o: { backups: Obj[]; schedules: Obj[]; locations: BackupStorageLocation[]; snapshotLocations: Obj[] }) {
   const loc = o.locations.find(l => l.metadata.name === name);

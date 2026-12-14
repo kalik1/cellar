@@ -1,4 +1,4 @@
-import { imageTag, isVeleroServer, nodeAgents, parseFlags, serverInfo } from './server';
+import { imageTag, isVeleroServer, nodeAgents, parseFlags, podSecrets, serverInfo } from './server';
 
 const deployment = {
   apiVersion: 'apps/v1',
@@ -48,5 +48,18 @@ describe('server', () => {
     const ds = { metadata: { name: 'node-agent' }, spec: { template: { spec: { containers: [{ name: 'node-agent', args: ['node-agent', 'server', '--node-agent-configmap=velero-node-agent'] }] } } }, status: { desiredNumberScheduled: 2, numberReady: 1 } };
     expect(nodeAgents(ds)).toMatchObject({ present: true, desired: 2, ready: 1, configMap: 'velero-node-agent' });
     expect(nodeAgents(null).present).toBe(false);
+  });
+
+  it("finds the Secrets Velero's pods use: the Helm chart's and velero install's credentials volume, env and envFrom", () => {
+    const tpl = {
+      spec: {
+        volumes: [{ name: 'plugins', emptyDir: {} }, { name: 'cloud-credentials', secret: { secretName: 'velero' } }, { name: 'p', projected: { sources: [{ secret: { name: 'extra' } }] } }],
+        containers: [{ name: 'velero', env: [{ name: 'AWS_SHARED_CREDENTIALS_FILE', value: '/credentials/cloud' }, { name: 'K', valueFrom: { secretKeyRef: { name: 'kms', key: 'k' } } }], envFrom: [{ secretRef: { name: 'env-all' } }] }],
+      },
+    };
+    expect(podSecrets(tpl)).toEqual(['env-all', 'extra', 'kms', 'velero']);
+    expect(serverInfo({ ...deployment, spec: { ...deployment.spec, template: { spec: { ...deployment.spec.template.spec, ...tpl.spec, containers: deployment.spec.template.spec.containers } } } }).secrets).toEqual(['extra', 'velero']);
+    expect(serverInfo(deployment).secrets).toEqual([]);
+    expect(nodeAgents({ metadata: { name: 'node-agent' }, spec: { template: tpl } }).secrets).toEqual(['env-all', 'extra', 'kms', 'velero']);
   });
 });

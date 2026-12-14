@@ -18,7 +18,7 @@ function input(o: Partial<AttentionInput> = {}): AttentionInput {
   return {
     now: NOW,
     server,
-    nodeAgents: { present: true, desired: 2, ready: 2, flags: {} },
+    nodeAgents: { present: true, secrets: [], desired: 2, ready: 2, flags: {} },
     backups,
     schedules,
     locations,
@@ -59,7 +59,7 @@ describe('attention', () => {
 
   it('node agents, garbage collection, everything inside the cluster', () => {
     const b = backup('a', { at: '2026-12-14T10:00:00Z', labels: { 'velero.io/gc-failure': 'BSLReadOnly' } });
-    const a = attention(input({ backups: [b], nodeAgents: { present: true, desired: 3, ready: 1, flags: {} }, whereOf: () => 'inside' }));
+    const a = attention(input({ backups: [b], nodeAgents: { present: true, secrets: [], desired: 3, ready: 1, flags: {} }, whereOf: () => 'inside' }));
     expect(a.map(x => x.key).sort()).toEqual(['gc:a', 'inside', 'node-agents']);
   });
 
