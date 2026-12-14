@@ -50,6 +50,7 @@ import { currentCluster, kget } from './client';
 import { apiGroupServed, useApiGroupServed } from './discovery';
 import { freshen, refetchAll, refetchKey, useFreshVersion } from './fresh';
 import { useK4all } from './k4all';
+import { KeyedLists, listsFor, reportList } from './keyedLists';
 import { lookupFrom } from './lookup';
 import { useCanState } from './permissions';
 import {
@@ -257,6 +258,8 @@ function emptyLists(): Lists {
   return out as Lists;
 }
 
+const EMPTY_LISTS = emptyLists();
+
 /* -------------------------------------------------------------- live stamp */
 
 /** When a list last answered (polled lists answer every 10-60 s), and the last error: the top bar's live stamp. */
@@ -302,7 +305,7 @@ export function useListState(cls: any, opts: Record<string, any>): ListState {
   return React.useMemo(() => ({ items: out, error, loaded, missing, forbidden }), [out, errSig, loaded]);
 }
 
-const Feed = React.memo(function Feed({ def, ns, report }: { def: FeedDef; ns: string; report: (name: keyof Lists, s: ListState) => void }) {
+const Feed = React.memo(function Feed({ def, ns, listKey, report }: { def: FeedDef; ns: string; listKey: string; report: (key: string, name: keyof Lists, s: ListState) => void }) {
   // A polled list is read again when Cellar writes its kind or refresh() is called (src/api/fresh.ts):
   // the counter changes the query, which Headlamp fetches at once instead of answering from its cache.
   useFreshVersion();
@@ -313,7 +316,7 @@ const Feed = React.memo(function Feed({ def, ns, report }: { def: FeedDef; ns: s
   if (def.labelSelector) opts.labelSelector = def.labelSelector;
   if (again) opts.cellarRead = again;
   const st = useListState(def.cls(), opts);
-  React.useEffect(() => report(def.name, st), [def.name, st, report]);
+  React.useEffect(() => report(listKey, def.name, st), [listKey, def.name, st, report]);
   return null;
 });
 
@@ -444,16 +447,13 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
   };
   const capSig = JSON.stringify(capabilities);
 
-  const [lists, setLists] = React.useState<Lists>(emptyLists);
-  React.useEffect(() => setLists(emptyLists()), [cluster, ns]);
-  // A list read again starts empty (a new query): keep what was loaded until the new answer arrives.
-  const report = React.useCallback((name: keyof Lists, s: ListState) => {
-    setLists(prev => {
-      const p = prev[name];
-      if (p === s || (!s.loaded && p.loaded)) return prev;
-      return { ...prev, [name]: s };
-    });
-  }, []);
+  // The lists of this cluster and namespace only (src/api/keyedLists.ts): switching either starts empty, never stuck loading.
+  const listKey = `${cluster}|${ns}`;
+  const keyRef = React.useRef(listKey);
+  keyRef.current = listKey;
+  const [keyed, setKeyed] = React.useState<KeyedLists>(() => ({ key: listKey, lists: EMPTY_LISTS }));
+  const report = React.useCallback((key: string, name: keyof Lists, s: ListState) => setKeyed(prev => reportList(prev, key, keyRef.current, name, s, EMPTY_LISTS)), []);
+  const lists = listsFor(keyed, listKey, EMPTY_LISTS);
 
   const permissions = usePermissions(ns);
   const permSig = JSON.stringify(permissions);
@@ -493,7 +493,7 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
     <>
       {ns &&
         FEEDS.filter(f => !f.when || f.when(capabilities)).map(f => (
-          <Feed key={`${cluster}|${ns}|${f.name}`} def={f} ns={ns} report={report} />
+          <Feed key={`${listKey}|${f.name}`} def={f} ns={ns} listKey={listKey} report={report} />
         ))}
       <Ctx.Provider value={value}>{children}</Ctx.Provider>
     </>
