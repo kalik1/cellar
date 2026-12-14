@@ -89,7 +89,11 @@
 # (system:serviceaccount:<the Backup's namespace>:*), whatever Velero's
 # service account is named (velero-server with the Helm chart, velero with
 # `velero install`) and even when it is not cluster-admin. It trusts every
-# service account of Velero's namespace: keep nothing else running there.
+# service account of Velero's namespace, and that grants nothing new: the
+# policy only adds refusals, so RBAC still decides who may create Backups
+# at all, and whoever can start a pod or mint a token in Velero's
+# namespace can already run as Velero's own service account, hooks or
+# not. Keep nothing else running there.
 # Needs Kubernetes 1.30 or newer (admissionregistration.k8s.io/v1, CEL
 # authorizer).
 #
@@ -276,7 +280,10 @@ rules:
 # file). Only hook rules that are set or changed are checked: Velero and
 # other controllers update Backups without that right. A Backup created by
 # a service account of its own namespace passes: Velero, making a
-# schedule's backups.
+# schedule's backups. That lets no one in who could not get in already:
+# this policy only refuses (RBAC decides who may create Backups), and
+# whoever can start a pod or mint a token in Velero's namespace can run
+# as Velero's own service account anyway.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -303,6 +310,7 @@ spec:
         ? oldObject.?spec.?template.?hooks.?resources.orValue([])
         : oldObject.?spec.?hooks.?resources.orValue([])
     # Velero creating a schedule's Backup: a service account of the namespace the Backup is in.
+    # Kept on purpose: it adds no right (see above), RBAC still decides who creates Backups.
     - name: veleroCreatesBackup
       expression: >-
         request.operation == 'CREATE' && request.resource.resource == 'backups' &&

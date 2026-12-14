@@ -85,9 +85,13 @@ ConfigMaps of the target namespaces.
   namespace, the bundle is the same on every cluster, and the account's
   name varies (velero-server with the Helm chart, velero with
   `velero install`), so the namespace is the one fact the policy can
-  match. It trusts every service account of Velero's namespace: running
-  a pod there as any of them already gives Velero's own account; hooks left unchanged by an update pass, so
-  controllers that label or patch Backups are not refused. The UI disables
+  match. It trusts every service account of Velero's namespace, and
+  that grants nothing new (lead decision, 2026-12-14, keeping the
+  rule): the policy only adds refusals, so RBAC still decides who may
+  create Backups, and whoever can start a pod or mint a token in
+  Velero's namespace can already run as Velero's own account. Keep
+  nothing else running there. Hooks left unchanged by an update pass,
+  so controllers that label or patch Backups are not refused. The UI disables
   the hook fields, and "Back up now" from a schedule with hooks, for users
   without it (`permissions.useHooks`); they say Kubernetes refuses them
   only when the policy is installed (cellar-viewer may get it by name),
