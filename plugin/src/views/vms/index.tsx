@@ -23,7 +23,7 @@ import { backupPhase } from '../../model/phase';
 import { FUTURE_MS, RackWindow, WINDOW_MS } from '../../model/rack';
 import { backupTime } from '../../model/runs';
 import { Backup, Obj } from '../../model/types';
-import { FREEZE_WORDS, kubevirtPluginLoaded, vmRackRows, VmRow, vmRows } from '../../model/vms';
+import { FREEZE_WORDS, kubevirtPluginLoaded, vmHeldForSure, vmRackRows, VmRow, vmRows, vmsRecent } from '../../model/vms';
 import { planVolume } from '../../model/volumes';
 import { backupHref, headlampUrl, hrefFor, scheduleHref, useNav, ViewProps } from '../../shell/nav';
 import { useSettings } from '../../shell/settings';
@@ -31,7 +31,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
-import { backUpVmReason, EXCLUDE_LABEL, excludedNote, excludeWhere, RESTORE_REASON } from '../../ui/reasons';
+import { backUpVmReason, EXCLUDE_LABEL, excludedNote, excludeWhere, mayNotHold, RESTORE_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from '../overview/useWindow';
 import { backUpVm, restoreVm } from './actions';
@@ -97,7 +97,8 @@ function VmsHome() {
       verdict: { tone: 'ok' as const, sentences: [], protectedNamespaces: 0, namespaces: 0 },
     };
   }, [rows, now, win, v.backups.items, v.server.defaults.backupTTLms]);
-  const recent = rows.filter(r => r.last && now - backupTime(r.last) <= 86_400_000).length;
+  // A VM labelled itself never counts: Cellar cannot tell whether its newest backup holds it.
+  const recent = vmsRecent(rows, now);
   const noAgent = rows.filter(r => r.freeze === 'no-agent' || r.freeze === 'skipped').length;
   const left = rows.filter(r => r.excluded).length;
   const tone = !plugin || (rows.length && !recent) ? 'err' : recent < rows.length || noAgent || left ? 'warn' : 'ok';
@@ -175,12 +176,21 @@ function lastWords(r: VmRow, now: number): React.ReactNode {
   ) : null;
   if (!r.last) return objectOnly ?? <StateLabel tone="idle">None</StateLabel>;
   const p = backupPhase(r.last);
+  // The VM labelled itself: never shown as a sure recovery point.
+  const sure = vmHeldForSure(r);
   return (
     <span>
-      <StateLabel tone={p.tone}>{relative(backupTime(r.last), now)}</StateLabel>{' '}
+      <StateLabel tone={sure || p.tone !== 'ok' ? p.tone : 'warn'}>{relative(backupTime(r.last), now)}</StateLabel>{' '}
       <RLink to={backupHref(r.last.metadata.name)} muted>
         {r.last.metadata.name}
       </RLink>
+      {!sure && (
+        <Box component="span" sx={{ display: 'block' }}>
+          <StateLabel tone="warn" wrap>
+            This backup {mayNotHold('VM')}
+          </StateLabel>
+        </Box>
+      )}
       {objectOnly}
     </span>
   );
@@ -333,7 +343,17 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
       id: 'cover',
       header: 'Holds',
       sort: x => x.cover,
-      cell: x => (x.cover === 'vm' ? (x.disks ? 'This VM, with its disks' : 'The VM object only, no disk') : x.cover === 'all' ? 'Its whole namespace' : 'Part of its namespace (may miss it)'),
+      cell: x => {
+        const holds = x.cover === 'vm' ? (x.disks ? 'This VM, with its disks' : 'The VM object only, no disk') : x.cover === 'all' ? 'Its whole namespace' : 'Part of its namespace (may miss it)';
+        // The VM labelled itself: no backup surely holds it, whatever it covers.
+        return vmHeldForSure(r) ? (
+          holds
+        ) : (
+          <StateLabel tone="warn" wrap>
+            {holds}; may not hold the VM (the label on it)
+          </StateLabel>
+        );
+      },
     },
   ];
   return (

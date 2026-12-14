@@ -32,6 +32,17 @@ export function excludedNote(excluded: 'object' | 'namespace', thing: string): s
     : `Its schedules no longer protect it; remove the label to back it up again. Every backup made while the label is set leaves the ${thing} out, and nothing in a backup's spec says so: before you restore, pick a backup made before the label was set.`;
 }
 
+/**
+ * The caveat of a recovery point of an object labelled itself (a VM, a
+ * PVC): Velero leaves it out of every backup made while the label is set
+ * and records nothing of it, so Cellar cannot tell whether that backup
+ * holds it. One wording for the last recovery point, the rack and the
+ * Restore dialog.
+ */
+export function mayNotHold(thing: string): string {
+  return `may not hold the ${thing}: ${EXCLUDE_LABEL} is set on the ${thing}, and a backup made while it is set leaves it out (nothing in the backup says so). Pick one made before the label was set.`;
+}
+
 /** Why Back up is off for an object Velero leaves out: the label, and where it is set. */
 export function excludedReason(excluded: 'object' | 'namespace', thing: string, ns: string): string {
   return `Velero leaves this ${thing} out of every new backup: ${EXCLUDE_LABEL} is set ${excludeWhere(excluded, thing, ns)}`;

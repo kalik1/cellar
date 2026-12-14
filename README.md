@@ -203,8 +203,11 @@ Cellar lives under `/c/<cluster>/backup`:
   records or status show volumes saved.
 - A VM or a PVC labelled `velero.io/exclude-from-backup=true` is left out
   of every backup made while the label is set, and nothing in a backup
-  records that: Cellar still lists those backups for it, and says so.
-  Restore from a backup made before the label was set. A labelled
+  records that: Cellar still lists those backups for it, never counts it as
+  protected or recent, and says on each that it may not hold it (also in
+  the Restore this VM dialog; a PVC's Restore… opens the restore wizard,
+  which does not repeat it). Restore from a backup made before the label
+  was set. A labelled
   namespace is recorded (Velero writes it into each new backup's
   `spec.excludedNamespaces`), so those backups are not counted.
 - The Backups section does not show on a VirtualMachine's page: Headlamp

@@ -150,6 +150,21 @@ export interface VmRow {
    * stay, with its last recovery point and Restore.
    */
   excluded: 'object' | 'namespace' | null;
+  /**
+   * The label is on the VM itself (`excluded` 'object'): a backup made while it is set leaves the
+   * VM out and records nothing of it, so Cellar cannot tell which backups hold it. They stay
+   * listed (and `last`, and Restore, to pick an older one), but none counts as protecting it or as
+   * recent, and each is shown with that caveat (vmHeldForSure).
+   */
+  unsure: boolean;
+}
+
+/** Whether a row's recovery points surely hold the VM: not when the VM itself carries Velero's exclude label. */
+export const vmHeldForSure = (r: Pick<VmRow, 'excluded'>): boolean => r.excluded !== 'object';
+
+/** The VMs with a recovery point from the last 24 hours (the band's sentence): a VM labelled itself never counts. */
+export function vmsRecent(rows: VmRow[], now: number): number {
+  return rows.filter(r => vmHeldForSure(r) && r.last && now - backupTime(r.last) <= 86_400_000).length;
 }
 
 /** `sourcesOf`: the DataUpload and PodVolumeBackup lists for a backup's volumes (NO_LISTS when not read). */
@@ -180,11 +195,15 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));
       const last = backups.find(x => x.disks && isRestorable(x.backup))?.backup;
       const objectOnly = backups.find(x => x.cover === 'vm' && !x.disks && isRestorable(x.backup) && (!last || backupTime(x.backup) > backupTime(last)))?.backup;
-      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly, excluded };
+      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly, excluded, unsure: excluded === 'object' };
     });
 }
 
-/** A rack row per VM: its recovery points, and the next runs of the schedules that cover it. */
+/**
+ * A rack row per VM: its recovery points, and the next runs of the schedules that cover it. A VM
+ * labelled itself (`unsure`): its marks in the warning state with the caveat, and a row that never
+ * reads as protected.
+ */
 export function vmRackRows(rows: VmRow[], opts: { from: number; to: number; now: number; allBackups: Backup[]; defaultTtlMs: number }): RackRow[] {
   return rows.map(r => {
     const marks: RackMark[] = [];
@@ -192,7 +211,8 @@ export function vmRackRows(rows: VmRow[], opts: { from: number; to: number; now:
       const t = backupTime(backup);
       if (t < opts.from || t > opts.to) continue;
       // Part of the namespace, or the VM object without its disks: not a whole recovery point.
-      marks.push({ ...backupMark(backup, opts.now), key: `b:${backup.metadata.name}:${r.key}`, partial: !disks });
+      const mark: RackMark = { ...backupMark(backup, opts.now), key: `b:${backup.metadata.name}:${r.key}`, partial: !disks };
+      marks.push(r.unsure ? { ...mark, partial: true, tone: mark.tone === 'ok' ? 'warn' : mark.tone, caveat: 'may not hold the VM (the label on it)' } : mark);
     }
     for (const { schedule } of r.schedules) {
       if (schedule.spec?.paused || schedule.status?.phase === 'FailedValidation') continue;
@@ -211,7 +231,7 @@ export function vmRackRows(rows: VmRow[], opts: { from: number; to: number; now:
       marks,
       // Left out: its recovery points only age from here.
       tone: lastT === null ? 'idle' : r.excluded ? 'warn' : opts.now - lastT <= 86_400_000 ? 'ok' : 'warn',
-      state: lastT === null ? 'no recovery point' : 'recovery point kept',
+      state: lastT === null ? 'no recovery point' : r.unsure ? 'recovery points that may not hold it' : 'recovery point kept',
       missed: 0,
     };
   });

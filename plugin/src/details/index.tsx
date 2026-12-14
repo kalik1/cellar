@@ -34,7 +34,7 @@ import { METHOD_WORDS } from '../model/volumes';
 import { backupHref, hrefFor, newBackupHref, restoreFromHref } from '../shell/nav';
 import { LinkAction, Mono, RLink } from '../ui/kit';
 import { StateLabel } from '../ui/Mark';
-import { EXCLUDE_LABEL, excludedNote, excludeWhere } from '../ui/reasons';
+import { EXCLUDE_LABEL, excludedNote, excludeWhere, mayNotHold } from '../ui/reasons';
 import { useTokens } from '../ui/useTokens';
 import { protectionOf, sectionBackUpReason, sectionNames } from './protection';
 
@@ -134,13 +134,22 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
           <Box component="span" sx={{ color: t.muted }}>Last recovery point: </Box>
           {p.last ? (
             <>
-              <StateLabel tone={backupPhase(p.last).tone}>{relative(backupTime(p.last), now)}</StateLabel> <RLink to={backupHref(p.last.metadata.name)}>{p.last.metadata.name}</RLink>
+              {/* Labelled itself: never shown as a sure recovery point. */}
+              <StateLabel tone={p.unsure && backupPhase(p.last).tone === 'ok' ? 'warn' : backupPhase(p.last).tone}>{relative(backupTime(p.last), now)}</StateLabel>{' '}
+              <RLink to={backupHref(p.last.metadata.name)}>{p.last.metadata.name}</RLink>
               {place && (
                 <Box component="span" sx={{ color: t.muted }}>
                   {' '}
                   in {loc?.metadata.name}: {WHERE_WORDS[place.where].toLowerCase()}
                   {place.where !== 'unknown' ? `, ${WHERE_MEANING[place.where]}` : ''}
                   {onlySnap ? '; its volumes are snapshots kept in this cluster' : ''}
+                </Box>
+              )}
+              {p.unsure && (
+                <Box sx={{ mt: 0.25 }}>
+                  <StateLabel tone="warn" wrap>
+                    This backup {mayNotHold(thing)}
+                  </StateLabel>
                 </Box>
               )}
             </>

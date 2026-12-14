@@ -1,4 +1,4 @@
-import { BACKUP_REASON, backUpVmReason, excludedNote } from './reasons';
+import { BACKUP_REASON, backUpVmReason, excludedNote, mayNotHold } from './reasons';
 
 describe('Back up this VM: why it is off', () => {
   it('the role first, then the exclude label and where it is set', () => {
@@ -21,5 +21,14 @@ describe('what an object Velero leaves out still has', () => {
     expect(excludedNote('namespace', 'VM')).toBe(
       'Its schedules no longer protect it; remove the label to back it up again. Backups made while the label was set leave the namespace out and are not counted here; the older ones still hold it.'
     );
+  });
+});
+
+describe('the caveat of a recovery point of an object labelled itself', () => {
+  it('says it may not hold it, why, and to pick one made before the label (the VM list, the details sections, the Restore dialog)', () => {
+    expect(`This backup ${mayNotHold('PVC')}`).toBe(
+      'This backup may not hold the PVC: velero.io/exclude-from-backup=true is set on the PVC, and a backup made while it is set leaves it out (nothing in the backup says so). Pick one made before the label was set.'
+    );
+    expect(mayNotHold('VM')).toMatch(/^may not hold the VM: .* on the VM, /);
   });
 });

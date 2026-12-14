@@ -29,14 +29,14 @@ import { isRestorable } from '../../model/phase';
 import { backupTime } from '../../model/runs';
 import { excludedBy } from '../../model/scope';
 import { Backup, Obj } from '../../model/types';
-import { kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmMethodChoices, vmPolicyConfigMap, vmPolicyName, vmRestore, VmRow } from '../../model/vms';
+import { kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmHeldForSure, vmMethodChoices, vmPolicyConfigMap, vmPolicyName, vmRestore, VmRow } from '../../model/vms';
 import { Method, METHOD_MEANING, METHOD_WORDS, methodSpec } from '../../model/volumes';
 import { backupHref, restoreFromHref } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
 import { openDialog } from '../../ui/dialogs';
 import { RadioRows, SelectInput, TextInput } from '../../ui/form';
 import { Action, LinkAction, Mono, Notice } from '../../ui/kit';
-import { excludedReason } from '../../ui/reasons';
+import { excludedReason, mayNotHold } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 
 /* ------------------------------------------------------------- back up */
@@ -215,6 +215,11 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
         Restore the VM {r.vm.metadata.name}
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        {!vmHeldForSure(r) && points.length > 0 && (
+          <Notice tone="warn" title="These backups may not hold the VM">
+            Each of them {mayNotHold('VM')}
+          </Notice>
+        )}
         {!points.length ? (
           <Notice tone="warn" title="No recovery point holds this VM" />
         ) : (
@@ -226,14 +231,15 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
             choices={points.slice(0, 8).map(x => ({
               value: x.backup.metadata.name,
               title: `${x.backup.metadata.name}, ${relative(backupTime(x.backup), now)}`,
-              text:
+              text: `${
                 x.cover === 'vm'
                   ? x.disks
                     ? 'Made for this VM, with its disks.'
                     : 'Made for this VM: the VM object only, no disk.'
                   : x.cover === 'all'
                   ? 'A backup of its whole namespace: the restore wizard picks what to bring back.'
-                  : 'Part of its namespace: it may not hold the VM.',
+                  : 'Part of its namespace: it may not hold the VM.'
+              }${vmHeldForSure(r) ? '' : ' It may not hold the VM (the label on it).'}`,
             }))}
           />
         )}

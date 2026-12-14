@@ -44,7 +44,7 @@ export function markWords(m: RackMark, row: RackRow, now: number): string {
   const p = backupPhase(b);
   const exp = b.status?.expiration ? Date.parse(b.status.expiration) : null;
   const kept = exp ? (exp < now ? `expired ${relative(exp, now)}` : `kept until ${dateTime(exp, now)}`) : '';
-  return `${b.metadata.name}: ${lowerFirst(p.word)}, ${when}${kept ? `, ${kept}` : ''}${m.partial ? ', part of the namespace' : ''}. Enter opens it.`;
+  return `${b.metadata.name}: ${lowerFirst(p.word)}, ${when}${kept ? `, ${kept}` : ''}${m.caveat ? `, ${m.caveat}` : m.partial ? ', part of the namespace' : ''}. Enter opens it.`;
 }
 
 export function RackView({

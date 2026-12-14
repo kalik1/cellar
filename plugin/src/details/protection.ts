@@ -30,7 +30,14 @@ export function protectionOf(
   schedules: Schedule[],
   nsObj?: Obj | null,
   sourcesOf: (b: Backup) => VolumeSources = () => NO_LISTS
-): { schedules: { s: Schedule; part: boolean; paused: boolean }[]; last?: Backup; ns: string; excluded: 'object' | 'namespace' | null } {
+): {
+  schedules: { s: Schedule; part: boolean; paused: boolean }[];
+  last?: Backup;
+  ns: string;
+  excluded: 'object' | 'namespace' | null;
+  /** A VM or a PVC labelled itself: no backup records whether it holds it, so `last` is shown with that caveat, never as protecting it. */
+  unsure: boolean;
+} {
   const ns = obj.kind === 'Namespace' ? obj.metadata.name : obj.metadata.namespace ?? '';
   const space = obj.kind === 'Namespace' ? obj : nsObj ?? null;
   const excluded = excludedBy(obj, space);
@@ -53,7 +60,7 @@ export function protectionOf(
   const last = backups
     .filter(b => isRestorable(b) && !madeBefore(b, obj) && covers(b.spec, b.metadata.labels, b) === 'all')
     .sort((a, b) => backupTime(b) - backupTime(a))[0];
-  return { schedules: scheds, last, ns, excluded };
+  return { schedules: scheds, last, ns, excluded, unsure: excluded === 'object' && obj.kind !== 'Namespace' };
 }
 
 /** How the section names the object: in its sentences ("this volume"), and in the reasons and excludeWhere ("on the PVC"). */

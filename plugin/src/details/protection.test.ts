@@ -93,8 +93,18 @@ describe('protectionOf (details sections)', () => {
     expect(inNs).toMatchObject({ excluded: 'namespace', schedules: [] });
     expect(inNs.last?.metadata.name).toBe('vm1-1');
     const own = protectionOf(vm({ 'velero.io/exclude-from-backup': 'true' }), backups, schedules, ns('shop'));
-    expect(own).toMatchObject({ excluded: 'object', schedules: [] });
+    expect(own).toMatchObject({ excluded: 'object', schedules: [], unsure: true });
     expect(own.last?.metadata.name).toBe('shop-1');
+    expect(inNs.unsure).toBe(false);
+  });
+
+  it('labelled itself, a VM or a PVC is unsure (its last recovery point carries the caveat); a labelled namespace, or one inside it, is not', () => {
+    const EX = { 'velero.io/exclude-from-backup': 'true' };
+    const pvc = (labels?: Record<string, string>) => obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'shop', labels } });
+    expect(protectionOf(pvc(EX), backups, schedules, ns('shop'))).toMatchObject({ excluded: 'object', unsure: true });
+    expect(protectionOf(pvc(), backups, schedules, ns('shop', EX))).toMatchObject({ excluded: 'namespace', unsure: false });
+    expect(protectionOf(ns('shop', EX), backups, schedules)).toMatchObject({ excluded: 'object', unsure: false });
+    expect(protectionOf(pvc(), backups, schedules, ns('shop'))).toMatchObject({ excluded: null, unsure: false });
   });
 
   it('a VM: a backup made for it without its disks is not its recovery point', () => {

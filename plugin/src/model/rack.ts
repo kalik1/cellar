@@ -36,8 +36,10 @@ export interface RackMark {
   backup?: Backup;
   /** Past its expiration, or being deleted: drawn faded. */
   faded?: boolean;
-  /** Part of the namespace only (namespace rows). */
+  /** Part of the namespace only (namespace rows), or not surely holding the row's object. */
   partial?: boolean;
+  /** Said in the readout instead of "part of the namespace" (a VM labelled itself). */
+  caveat?: string;
   /** Clustered marks: how many, and the members. */
   count?: number;
   members?: RackMark[];

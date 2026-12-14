@@ -327,7 +327,11 @@ plugin/
   `spec.excludedNamespaces`, so those backups are not counted; a label on a
   VM or a PVC leaves no trace in a backup, so one made while it is set is
   still listed: the screens say so, and to restore from a backup made
-  before the label was set (Cellar does not date the label).
+  before the label was set (Cellar does not date the label). Such a VM or
+  PVC is never shown as protected or recent: its last recovery point, the
+  VM page's "Holds", the rack marks (warning state) and the Restore this
+  VM dialog carry the caveat that the backup may not hold it, and it does
+  not count among the VMs with a recovery point from the last 24 hours.
 - Headlamp 0.46's custom resource page does not render plugin sections:
   the VirtualMachine Backups section shows nowhere yet.
 - The restore wizard's check for existing objects lists each kind in the

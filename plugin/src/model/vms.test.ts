@@ -1,7 +1,7 @@
 import yaml from 'js-yaml';
 import { parsePolicies } from './policies';
 import { backup, ns, obj, schedule, T } from './testing';
-import { freezeOf, kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmClaims, vmDisksHeld, vmMethodChoices, vmPolicyConfigMap, vmRackRows, vmRestore, vmRows } from './vms';
+import { freezeOf, kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmClaims, vmDisksHeld, vmHeldForSure, vmMethodChoices, vmPolicyConfigMap, vmRackRows, vmRestore, vmRows, vmsRecent } from './vms';
 
 // Fixtures shaped as KubeVirt 1.9 serves them (not from a live cluster: the devlab has no KubeVirt).
 const vm = (name: string, o: { status?: string; volumes?: any[] } = {}) =>
@@ -177,5 +177,46 @@ describe('virtual machines', () => {
     const rack = vmRackRows([inNs], { from: T('2026-12-13T00:00:00Z'), to: T('2026-12-15T03:00:00Z'), now: T('2026-12-13T03:00:00Z'), allBackups: input.backups, defaultTtlMs: 30 * 86_400_000 })[0];
     expect(rack.marks.map(m => m.kind)).toEqual(['backup']);
     expect(rack).toMatchObject({ tone: 'warn', detail: 'vms, left out of new backups' });
+  });
+
+  describe('a VM labelled itself: its backups stay listed, none is presented as protecting it or as recent', () => {
+    const labelled = { ...vm('db'), metadata: { ...vm('db').metadata, labels: { 'velero.io/exclude-from-backup': 'true' } } };
+    // Made an hour ago, while the label was set (nothing in it says so), and one made the day before.
+    const backups = [backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] }), backup('vms-3', { at: '2026-12-14T02:00:00Z', ns: ['vms'] })];
+    const input = { vmis: [], schedules: [], backups, namespaces: [ns('vms')] };
+    const now = T('2026-12-14T03:00:00Z');
+    const own = vmRows({ ...input, vms: [labelled] })[0];
+    const plain = vmRows({ ...input, vms: [vm('db')] })[0];
+
+    it('the rows keep every backup and the last one (Restore can pick an older one); the label on the VM marks it unsure', () => {
+      expect(own).toMatchObject({ excluded: 'object', unsure: true });
+      expect(own.backups.map(b => [b.backup.metadata.name, b.cover])).toEqual([
+        ['vms-3', 'all'],
+        ['vms-1', 'all'],
+      ]);
+      expect(own.last?.metadata.name).toBe('vms-3');
+      expect(vmHeldForSure(own)).toBe(false);
+      expect(plain.unsure).toBe(false);
+      expect(vmHeldForSure(plain)).toBe(true);
+      // On its namespace the label is recorded in the backups: not unsure.
+      expect(vmRows({ ...input, vms: [vm('db')], namespaces: [ns('vms', { 'velero.io/exclude-from-backup': 'true' })] })[0].unsure).toBe(false);
+    });
+
+    it('not counted among the VMs with a recovery point from the last 24 hours', () => {
+      expect(vmsRecent([plain], now)).toBe(1);
+      expect(vmsRecent([own], now)).toBe(0);
+      expect(vmsRecent([own, plain], now)).toBe(1);
+    });
+
+    it('its rack row: marks in the warning state with the caveat, never "recovery point kept" in the ok tone', () => {
+      const row = vmRackRows([own], { from: T('2026-12-13T00:00:00Z'), to: T('2026-12-15T00:00:00Z'), now, allBackups: backups, defaultTtlMs: 30 * 86_400_000 })[0];
+      expect(row).toMatchObject({ tone: 'warn', state: 'recovery points that may not hold it', detail: 'vms, left out of new backups' });
+      expect(row.marks.map(m => [m.tone, m.partial, m.caveat])).toEqual([
+        ['warn', true, 'may not hold the VM (the label on it)'],
+        ['warn', true, 'may not hold the VM (the label on it)'],
+      ]);
+      const unlabelled = vmRackRows([plain], { from: T('2026-12-13T00:00:00Z'), to: T('2026-12-15T00:00:00Z'), now, allBackups: backups, defaultTtlMs: 30 * 86_400_000 })[0];
+      expect(unlabelled.marks.every(m => m.tone === 'ok' && !m.partial && !m.caveat)).toBe(true);
+    });
   });
 });
