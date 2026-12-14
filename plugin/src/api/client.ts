@@ -88,6 +88,6 @@ export function errorText(err: unknown): string {
   const msg = e?.message ?? String(err);
   const detail = msg.includes(' - ') ? msg.split(' - ').slice(1).join(' - ') : msg;
   if (e?.status === 403) return `Not allowed: ${detail}`;
-  if (e?.status === 409) return `Changed meanwhile: ${detail}`;
+  if (e?.status === 409) return /already exists/i.test(detail) ? `Already exists: ${detail}` : `Changed meanwhile: ${detail}`;
   return detail || 'The request failed';
 }

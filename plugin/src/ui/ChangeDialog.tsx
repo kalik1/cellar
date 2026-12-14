@@ -233,6 +233,8 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
   // Steps applied by an earlier Apply that stopped at a refused step (index → the API server's answer).
   const [done, setDone] = React.useState<Map<number, Obj | null>>(() => new Map());
   const [rebuilding, setRebuilding] = React.useState(false);
+  // An applied step keeps the words it was applied with (a Secret it created exists now: it was not "replaced").
+  const [doneWords, setDoneWords] = React.useState<Record<number, string>>({});
   const mainIndex = (o.others ?? []).filter(x => x.when !== 'after').length;
   // Whether each Secret the change writes exists (asked once, without reading it).
   const [exists, setExists] = React.useState<Record<number, boolean | null>>({});
@@ -252,7 +254,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
     steps.forEach((st, i) => {
       const obj = objOf(st);
       if (done.has(i)) {
-        out.push({ kind: 'gap', text: `${i + 1} of ${steps.length}: ${stepWords(st, exists[i])}: applied` });
+        out.push({ kind: 'gap', text: `${i + 1} of ${steps.length}: ${doneWords[i] ?? stepWords(st, exists[i])}: applied` });
         return;
       }
       const hide = i === mainIndex ? redact : obj?.kind === 'Secret' ? ['data', 'stringData'] : [];
@@ -270,7 +272,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steps, exists, done]);
+  }, [steps, exists, done, doneWords]);
   const typedOk = !o.typeToConfirm || typed === o.typeToConfirm;
   const verb = o.op === 'create' ? 'Create' : o.op === 'delete' ? 'Delete' : 'Change';
   const name = subject?.metadata?.name || (subject?.metadata?.generateName ? `${subject.metadata.generateName}…` : '');
@@ -288,6 +290,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
   const write = (dryRun: boolean) => runSteps(steps, done, (st, i) => writeOne(st, dryRun, i), dryRun ? undefined : (i, answer) => steps[i].undo?.(answer ?? null) ?? null);
   /** After a refused step: remember what stays applied, and rebuild the rest from the live objects. */
   const afterRefusal = async (f: StepsRefused<Obj | null>) => {
+    setDoneWords(w => ({ ...Object.fromEntries(f.applied.map(i => [i, words(i)])), ...w }));
     setDone(f.answers);
     setRebuilding(true);
     const next = await Promise.all(steps.map((st, i) => (f.answers.has(i) ? st : rebuildStep(st))));
