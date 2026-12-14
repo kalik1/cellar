@@ -1,0 +1,247 @@
+/*
+ * Virtual machines (KubeVirt) for the Virtual machines screen: what
+ * protects each VM, its recovery points, whether its guest is frozen for
+ * the snapshots, and "Back up this VM".
+ *
+ * Facts (research.md §7, Velero v1.19.0 code; not live-tested: the devlab
+ * has no KubeVirt):
+ * - The kubevirt-velero-plugin (a server plugin, an initContainer of the
+ *   Velero Deployment) adds a VM's graph to its backup: DataVolumes, PVCs
+ *   (and their PVs), the VMI and the virt-launcher pod, instance types,
+ *   access credentials, network attachment definitions. Without it a
+ *   backup holds the VM object and whatever its filters pick, and a
+ *   restore re-imports or loses the disks.
+ * - Guest freeze: KubeVirt puts Velero's backup hook annotations on each
+ *   virt-launcher pod (virt-freezer --freeze/--unfreeze in container
+ *   compute, 60 s). Freezing the file systems needs the QEMU guest agent
+ *   in the guest (VMI condition AgentConnected); the annotation
+ *   kubevirt.io/skip-backup-hooks: "true" on the VMI (or the KubeVirt CR)
+ *   turns it off.
+ * - Selecting one VM: a label selector filters only Velero's first pass,
+ *   and plugin-added items are checked against the namespace and
+ *   resource filters (pkg/backup/item_backupper.go itemInclusionChecks);
+ *   narrowing includedResources would drop the launcher pod or the VMI and
+ *   the plugin then refuses a running VM. Velero 1.19's resource policy
+ *   namespacedFilterPolicies names the VM: in its namespace only
+ *   virtualmachines.kubevirt.io named <vm> is collected first (an
+ *   allowlist: other kinds are not listed), and the plugin's additional
+ *   items pass (kinds not listed pass through, item_backupper.go). So
+ *   "Back up this VM" = a Backup of the VM's namespace with a per-VM
+ *   resource policy ConfigMap.
+ */
+
+import { labelValue } from './names';
+import { isRestorable } from './phase';
+import { POLICY_VERSION } from './policies';
+import { backupMark, RackMark, RackRow } from './rack';
+import { backupTime, scheduleRuns, scheduleTtl } from './runs';
+import { coverage } from './scope';
+import { Backup, BackupSpec, Obj, Schedule } from './types';
+
+/** Labels Cellar puts on a backup of one VM (and its policy ConfigMap). */
+export const VM_LABEL = 'cellar.magesgate.com/vm';
+export const VM_NS_LABEL = 'cellar.magesgate.com/vm-namespace';
+export const SKIP_HOOKS = 'kubevirt.io/skip-backup-hooks';
+export const KUBEVIRT_PLUGIN = 'kubevirt-velero-plugin';
+
+/** The PVCs of a VM's disks: persistentVolumeClaim volumes and DataVolumes (a DataVolume's PVC has its name). */
+export function vmClaims(vm: Obj): string[] {
+  const vols: any[] = vm.spec?.template?.spec?.volumes ?? [];
+  const out = new Set<string>();
+  for (const v of vols) {
+    if (v.persistentVolumeClaim?.claimName) out.add(v.persistentVolumeClaim.claimName);
+    if (v.dataVolume?.name) out.add(v.dataVolume.name);
+  }
+  return [...out];
+}
+
+export type Freeze = 'frozen' | 'no-agent' | 'skipped' | 'stopped' | 'unknown';
+
+export const FREEZE_WORDS: Record<Freeze, { word: string; tone: 'ok' | 'warn' | 'idle'; text: string }> = {
+  frozen: { word: 'Guest frozen', tone: 'ok', text: 'KubeVirt freezes the guest file systems around the snapshots (the QEMU guest agent is connected): an application-consistent copy.' },
+  'no-agent': {
+    word: 'No guest agent',
+    tone: 'warn',
+    text: 'The QEMU guest agent is not connected, so the guest cannot be frozen: the copy is crash-consistent, like pulling the power. Install qemu-guest-agent in the guest.',
+  },
+  skipped: { word: 'Freeze turned off', tone: 'warn', text: 'kubevirt.io/skip-backup-hooks is set: KubeVirt does not freeze the guest. The copy is crash-consistent.' },
+  stopped: { word: 'Stopped', tone: 'idle', text: 'The VM is stopped: nothing writes to its disks, the copy is consistent.' },
+  unknown: { word: 'Cannot tell', tone: 'idle', text: 'Cellar cannot read the running instance.' },
+};
+
+/** Whether the guest will be frozen during the snapshots. */
+export function freezeOf(vm: Obj, vmi: Obj | null | undefined, kubevirtCr?: Obj | null): Freeze {
+  const running = !!vmi && vmi.status?.phase === 'Running';
+  if (!vmi || !running) return vm.status?.printableStatus === 'Running' ? 'unknown' : 'stopped';
+  const skip = (o: Obj | null | undefined) => o?.metadata?.annotations?.[SKIP_HOOKS] === 'true';
+  if (skip(vmi) || skip(kubevirtCr)) return 'skipped';
+  const agent = (vmi.status?.conditions ?? []).some((c: any) => c.type === 'AgentConnected' && c.status === 'True');
+  return agent ? 'frozen' : 'no-agent';
+}
+
+/** The kubevirt-velero-plugin is among the server's plugins. */
+export function kubevirtPluginLoaded(plugins: { name: string; image: string }[]): boolean {
+  return plugins.some(p => p.name.includes(KUBEVIRT_PLUGIN) || p.image.includes(KUBEVIRT_PLUGIN));
+}
+
+export type VmCover = 'vm' | 'all' | 'part';
+
+/** How a backup (or a schedule's template) covers a VM: made for it, its whole namespace, or part of the namespace (filters: it may or may not hold the VM). */
+export function vmCoverage(spec: BackupSpec | undefined, labels: Record<string, string> | undefined, vm: Obj, nsObj?: Obj | null): VmCover | null {
+  const ns = vm.metadata.namespace ?? '';
+  if (labels?.[VM_LABEL] !== undefined) return labels[VM_LABEL] === labelValue(vm.metadata.name) && labels?.[VM_NS_LABEL] === labelValue(ns) ? 'vm' : null;
+  const c = coverage(spec, ns, nsObj);
+  if (c === 'none') return null;
+  if (c === 'part' || spec?.resourcePolicy) return 'part';
+  return 'all';
+}
+
+export interface VmRow {
+  vm: Obj;
+  key: string;
+  vmi: Obj | null;
+  freeze: Freeze;
+  claims: string[];
+  /** Schedules that cover it (template), with how. */
+  schedules: { schedule: Schedule; cover: VmCover }[];
+  /** Backups that may hold it, newest first. */
+  backups: { backup: Backup; cover: VmCover }[];
+  /** The newest recovery point (Completed or PartiallyFailed) made for it or of its whole namespace. */
+  last?: Backup;
+}
+
+export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; schedules: Schedule[]; namespaces: Obj[]; kubevirtCr?: Obj | null }): VmRow[] {
+  return [...input.vms]
+    .sort((a, b) => `${a.metadata.namespace}/${a.metadata.name}`.localeCompare(`${b.metadata.namespace}/${b.metadata.name}`))
+    .map(vm => {
+      const ns = vm.metadata.namespace ?? '';
+      const nsObj = input.namespaces.find(n => n.metadata.name === ns);
+      const vmi = input.vmis.find(i => i.metadata.namespace === ns && i.metadata.name === vm.metadata.name) ?? null;
+      const schedules = input.schedules
+        .map(s => ({ schedule: s, cover: vmCoverage(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels, vm, nsObj) }))
+        .filter((x): x is { schedule: Schedule; cover: VmCover } => !!x.cover);
+      // A backup made before the VM existed cannot hold it, whatever its filters say.
+      const born = Date.parse(vm.metadata.creationTimestamp ?? '') || 0;
+      const backups = input.backups
+        .filter(b => backupTime(b) >= born)
+        .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, nsObj) }))
+        .filter((x): x is { backup: Backup; cover: VmCover } => !!x.cover)
+        .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));
+      const last = backups.find(x => x.cover !== 'part' && isRestorable(x.backup))?.backup;
+      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last };
+    });
+}
+
+/** A rack row per VM: its recovery points, and the next runs of the schedules that cover it. */
+export function vmRackRows(rows: VmRow[], opts: { from: number; to: number; now: number; allBackups: Backup[]; defaultTtlMs: number }): RackRow[] {
+  return rows.map(r => {
+    const marks: RackMark[] = [];
+    for (const { backup, cover } of r.backups) {
+      const t = backupTime(backup);
+      if (t < opts.from || t > opts.to) continue;
+      marks.push({ ...backupMark(backup, opts.now), key: `b:${backup.metadata.name}:${r.key}`, partial: cover === 'part' });
+    }
+    for (const { schedule } of r.schedules) {
+      if (schedule.spec?.paused || schedule.status?.phase === 'FailedValidation') continue;
+      const runs = scheduleRuns(schedule, opts.allBackups, { from: opts.from, now: opts.now, until: opts.to, ttlMs: scheduleTtl(schedule, opts.defaultTtlMs) });
+      for (const t of runs.next) if (t > opts.now && t <= opts.to) marks.push({ key: `n:${schedule.metadata.name}:${r.key}:${t}`, t, kind: 'next', tone: 'idle' });
+    }
+    marks.sort((a, b) => a.t - b.t);
+    const lastT = r.last ? backupTime(r.last) : null;
+    return {
+      key: `vm:${r.key}`,
+      label: r.vm.metadata.name,
+      detail: `${r.vm.metadata.namespace}${r.schedules.length ? `, in ${r.schedules.map(s => s.schedule.metadata.name).join(', ')}` : ', in no schedule'}`,
+      kind: 'namespace' as const,
+      marks,
+      tone: lastT === null ? 'idle' : opts.now - lastT <= 86_400_000 ? 'ok' : 'warn',
+      state: lastT === null ? 'no recovery point' : 'recovery point kept',
+      missed: 0,
+    };
+  });
+}
+
+/* ------------------------------------------------------- back up this VM */
+
+/**
+ * The name of a VM's policy ConfigMap (in Velero's namespace): dots between
+ * the parts, so two VMs never share one (a namespace name has no dot).
+ */
+export function vmPolicyName(ns: string, vm: string): string {
+  return `cellar-vm.${ns}.${vm}`.slice(0, 253);
+}
+
+/** The resource policy that picks one VM of its namespace (Velero 1.19 namespacedFilterPolicies). */
+export function vmPolicyConfigMap(vm: Obj, veleroNs: string): Obj {
+  const ns = vm.metadata.namespace ?? '';
+  const doc = {
+    version: POLICY_VERSION,
+    namespacedFilterPolicies: [{ namespaces: [ns], resourceFilters: [{ kinds: ['virtualmachines.kubevirt.io'], names: [vm.metadata.name] }] }],
+  };
+  return {
+    apiVersion: 'v1',
+    kind: 'ConfigMap',
+    metadata: {
+      name: vmPolicyName(ns, vm.metadata.name),
+      namespace: veleroNs,
+      labels: { [VM_LABEL]: labelValue(vm.metadata.name), [VM_NS_LABEL]: labelValue(ns), 'app.kubernetes.io/managed-by': 'cellar' },
+    },
+    data: { 'policies.yaml': `# Made by Cellar: backups of the virtual machine ${ns}/${vm.metadata.name} only.\n${toYaml(doc)}` },
+  };
+}
+
+function toYaml(doc: { version: string; namespacedFilterPolicies: { namespaces: string[]; resourceFilters: { kinds: string[]; names: string[] }[] }[] }): string {
+  const p = doc.namespacedFilterPolicies[0];
+  const f = p.resourceFilters[0];
+  return [
+    `version: ${doc.version}`,
+    'namespacedFilterPolicies:',
+    '  - namespaces:',
+    ...p.namespaces.map(n => `      - ${n}`),
+    '    resourceFilters:',
+    '      - kinds:',
+    ...f.kinds.map(k => `          - ${k}`),
+    '        names:',
+    ...f.names.map(n => `          - ${n}`),
+    '',
+  ].join('\n');
+}
+
+/** The Backup of one VM: its namespace, the VM's policy, the volume fields given, labelled for the VM. */
+export function vmBackup(vm: Obj, o: { name: string; veleroNs: string; volumes: Partial<BackupSpec>; storageLocation?: string; ttl?: string }): Backup {
+  const ns = vm.metadata.namespace ?? '';
+  return {
+    apiVersion: 'velero.io/v1',
+    kind: 'Backup',
+    metadata: { name: o.name, namespace: o.veleroNs, labels: { [VM_LABEL]: labelValue(vm.metadata.name), [VM_NS_LABEL]: labelValue(ns) } },
+    spec: {
+      includedNamespaces: [ns],
+      resourcePolicy: { kind: 'configmap', name: vmPolicyName(ns, vm.metadata.name) },
+      ...o.volumes,
+      ...(o.storageLocation ? { storageLocation: o.storageLocation } : {}),
+      ...(o.ttl ? { ttl: o.ttl } : {}),
+    },
+  };
+}
+
+/** What a VM backup holds, in words (for the change preview). */
+export const VM_BACKUP_HOLDS = [
+  'The VirtualMachine, its DataVolumes and PVCs (with their PersistentVolumes), the running instance and its virt-launcher pod, instance types and preferences, access credentials and network attachment definitions: what the KubeVirt plugin of Velero adds.',
+  'Not the rest of the namespace: other VMs, Services, ConfigMaps and Secrets the VM does not reference.',
+];
+
+/** A Restore of a VM backup, into its namespace or another one. */
+export function vmRestore(backup: Backup, vm: Obj, o: { name: string; veleroNs: string; targetNamespace?: string }): Obj {
+  const ns = vm.metadata.namespace ?? '';
+  return {
+    apiVersion: 'velero.io/v1',
+    kind: 'Restore',
+    metadata: { name: o.name, namespace: o.veleroNs, labels: { [VM_LABEL]: labelValue(vm.metadata.name), [VM_NS_LABEL]: labelValue(ns) } },
+    spec: {
+      backupName: backup.metadata.name,
+      includedNamespaces: [ns],
+      restorePVs: true,
+      ...(o.targetNamespace && o.targetNamespace !== ns ? { namespaceMapping: { [ns]: o.targetNamespace } } : {}),
+    },
+  };
+}

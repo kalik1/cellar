@@ -16,7 +16,8 @@
 #                         requests) and what Cellar draws around them:
 #                         namespaces, volumes, StorageClasses, snapshot
 #                         classes and snapshots, CSI drivers, nodes, the
-#                         Velero Deployment and node agents, Services and
+#                         Velero Deployment and node agents, repository
+#                         maintenance Jobs, Services and
 #                         Ingresses (to tell whether a storage location is
 #                         inside this cluster), ConfigMaps (the policies and
 #                         settings Velero reads), virtual machines.
@@ -86,6 +87,10 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [apps]
     resources: [deployments, daemonsets]
+    verbs: [get, list, watch]
+  # Repository maintenance Jobs Velero runs in its namespace (their results).
+  - apiGroups: [batch]
+    resources: [jobs]
     verbs: [get, list, watch]
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses, csidrivers]

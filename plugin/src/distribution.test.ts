@@ -82,6 +82,11 @@ describe('cellar-viewer', () => {
       expect(verbs('cellar-viewer', 'velero.io', k), k).toEqual(READ);
   });
 
+  it('reads the repository maintenance Jobs (Repositories), and writes none', () => {
+    expect(verbs('cellar-viewer', 'batch', 'jobs')).toEqual(READ);
+    for (const name of ALL_ROLES) expect(verbs(name, 'batch', 'jobs').filter(v => !READ.includes(v)), name).toEqual([]);
+  });
+
   it('never reads DownloadRequests: their URL opens a backup, Secrets included', () => {
     expect(verbs('cellar-viewer', 'velero.io', 'downloadrequests')).toEqual([]);
   });

@@ -1,4 +1,4 @@
-/* Coverage of the Server screen: pending (agent B or C flips it). */
+/* Coverage of the Server screen (built). */
 
 import { FieldCover } from './types';
 
