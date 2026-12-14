@@ -14,13 +14,13 @@ import React from 'react';
 import { useLiveStamp, useVelero } from '../api/velero';
 import { summarize } from '../model/badge';
 import { locationPhase } from '../model/phase';
-import { IconAction, Mono, RLink } from '../ui/kit';
+import { Action, IconAction, Mono, RLink } from '../ui/kit';
 import { ArchMark, StateLabel } from '../ui/Mark';
 import { tabular } from '../ui/tokens';
 import { useTokens } from '../ui/useTokens';
 import { hrefFor, locationHref, useNav } from './nav';
 import { viewsFor } from './routes';
-import { useSettings } from './settings';
+import { useClusterNamespace } from './settings';
 
 /** "Live", "Updated 12 s ago", or the last error, refreshed every 5 s. */
 export function LiveStamp() {
@@ -44,11 +44,13 @@ export function TopBar() {
   const t = useTokens();
   const nav = useNav();
   const v = useVelero();
-  const [, update] = useSettings();
+  const [, choose] = useClusterNamespace(v.cluster);
   const ready = v.install.status === 'ready';
   const sum = summarize(v.backups.items, v.locations.items, Date.now());
   const def = v.defaultLocation;
   const candidates = v.install.status === 'ready' ? v.install.candidates : [];
+  // A namespace typed by the user (Cellar found no server): say so, and offer to look again on its own.
+  const typed = v.install.status === 'ready' && v.install.foundBy === 'setting' && !candidates.includes(v.ns);
   return (
     <Box component="header" sx={{ background: t.surface, borderBottom: `1px solid ${t.rule}` }}>
       <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 2, rowGap: 0.5, px: { xs: 1.5, md: 3 }, pt: 1.25, pb: 0.5, flexWrap: 'wrap' }}>
@@ -69,7 +71,7 @@ export function TopBar() {
               <Select
                 size="small"
                 value={v.ns}
-                onChange={e => update({ namespace: String(e.target.value) })}
+                onChange={e => choose(String(e.target.value))}
                 aria-label="Velero namespace"
                 sx={{ fontSize: t.type.body, '& .MuiSelect-select': { py: 0.25 } }}
               >
@@ -79,6 +81,15 @@ export function TopBar() {
                   </MenuItem>
                 ))}
               </Select>
+            ) : typed ? (
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                <Box component="span" sx={{ color: t.muted }}>
+                  Velero in <Mono>{v.ns}</Mono>, as you typed it
+                </Box>
+                <Action variant="text" onClick={() => choose('')}>
+                  Find Velero on its own
+                </Action>
+              </Box>
             ) : null}
             {v.locations.loaded &&
               (def ? (

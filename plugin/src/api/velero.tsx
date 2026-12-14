@@ -45,7 +45,7 @@ import {
   Schedule as ScheduleT,
   VolumeSnapshotLocation as VslT,
 } from '../model/types';
-import { useSettings } from '../shell/settings';
+import { useClusterNamespace } from '../shell/settings';
 import { currentCluster, kget } from './client';
 import { apiGroupServed, useApiGroupServed } from './discovery';
 import { freshen, refetchAll, refetchKey, useFreshVersion } from './fresh';
@@ -53,6 +53,7 @@ import { useK4all } from './k4all';
 import { KeyedLists, listsFor, reportList } from './keyedLists';
 import { lookupFrom } from './lookup';
 import { useCanState } from './permissions';
+import { pickNamespace } from './pickNamespace';
 import {
   Backup,
   BackupRepository,
@@ -324,7 +325,7 @@ const Feed = React.memo(function Feed({ def, ns, listKey, report }: { def: FeedD
 
 const isForbidden = (e: any) => Number(e?.status) === 403;
 
-/** Where Velero's server runs, as far as the user can see. */
+/** Where Velero's server runs, as far as the user can see. `override`: the namespace chosen for this cluster. */
 export async function findVelero(override: string): Promise<InstallState> {
   const served = await apiGroupServed('velero.io');
   if (served === false) return { status: 'notInstalled' };
@@ -348,8 +349,8 @@ export async function findVelero(override: string): Promise<InstallState> {
     }
   }
   const candidates = [...found].sort();
-  if (override) return { status: 'ready', namespace: override, candidates, foundBy: 'setting' };
-  if (candidates.length) return { status: 'ready', namespace: candidates[0], candidates, foundBy };
+  const pick = pickNamespace(candidates, override, foundBy);
+  if (pick) return { status: 'ready', candidates, ...pick };
   if (denied === 2)
     return {
       status: 'unknown',
@@ -429,13 +430,13 @@ function lookupIn(lists: Lists): Lookup {
 
 export function VeleroProvider({ children }: { children: React.ReactNode }) {
   const cluster = currentCluster();
-  const [settings] = useSettings();
+  const [chosen] = useClusterNamespace(cluster);
   const [gen, setGen] = React.useState(0);
   const refresh = React.useCallback(() => {
     setGen(g => g + 1);
     refetchAll();
   }, []);
-  const install = useInstall(cluster, settings.namespace, gen);
+  const install = useInstall(cluster, chosen, gen);
   const ns = install.status === 'ready' ? install.namespace : '';
   const k4all = useK4all();
   const capabilities: Capabilities = {

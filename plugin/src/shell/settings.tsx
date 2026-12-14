@@ -1,6 +1,6 @@
 /*
  * Per-browser preferences, kept in localStorage: Velero's namespace when
- * Cellar cannot find it (or there are several), the rack's time window and
+ * Cellar cannot find it (or there are several), per cluster, the rack's time window and
  * grouping, and the Kubernetes details switch (Velero's field names next
  * to the words for people).
  */
@@ -11,8 +11,8 @@ export type RackWindow = '24h' | '7d' | '30d';
 export type RackGroup = 'schedule' | 'namespace';
 
 export interface Settings {
-  /** Velero's namespace; empty = found by Cellar. */
-  namespace: string;
+  /** Velero's namespace by cluster, when the user chose or typed it (absent: found by Cellar). */
+  namespaces: Record<string, string>;
   /** '' = chosen by Cellar from the backups and schedules. */
   rackWindow: RackWindow | '';
   rackGroup: RackGroup;
@@ -20,13 +20,16 @@ export interface Settings {
   details: boolean;
 }
 
-const DEFAULTS: Settings = { namespace: '', rackWindow: '', rackGroup: 'schedule', details: false };
+const DEFAULTS: Settings = { namespaces: {}, rackWindow: '', rackGroup: 'schedule', details: false };
 const KEY = 'cellar.settings';
 
 function load(): Settings {
   try {
     const raw = window.localStorage.getItem(KEY);
-    return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : DEFAULTS;
+    // An older build kept one `namespace` for every cluster: it is not carried over.
+    const stored = raw ? JSON.parse(raw) : {};
+    delete stored.namespace;
+    return { ...DEFAULTS, ...stored };
   } catch {
     return DEFAULTS;
   }
@@ -53,4 +56,20 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
 export function useSettings() {
   return React.useContext(Ctx);
+}
+
+/** Velero's namespace the user chose or typed for `cluster` ('' = found by Cellar), and how to set or clear it. */
+export function useClusterNamespace(cluster: string): [string, (ns: string) => void] {
+  const [settings, update] = useSettings();
+  const ns = settings.namespaces?.[cluster] ?? '';
+  const set = React.useCallback(
+    (next: string) => {
+      const all = { ...(settings.namespaces ?? {}) };
+      if (next) all[cluster] = next;
+      else delete all[cluster];
+      update({ namespaces: all });
+    },
+    [cluster, settings.namespaces, update]
+  );
+  return [ns, set];
 }

@@ -15,7 +15,7 @@ import { InstallState, ListState, useVelero } from '../api/velero';
 import { Action, Empty, LinkAction, Mono, Notice, Page } from '../ui/kit';
 import { useTokens } from '../ui/useTokens';
 import { k4allAddonUrl } from './nav';
-import { useSettings } from './settings';
+import { useClusterNamespace } from './settings';
 
 export function Loading({ label = 'Looking for Velero…' }: { label?: string }) {
   const t = useTokens();
@@ -77,12 +77,12 @@ export function NotInstalled() {
 
 /** Velero's namespace, typed by the user (stored in Cellar's settings). */
 function NamespaceField() {
-  const [settings, update] = useSettings();
-  const [ns, setNs] = React.useState(settings.namespace);
+  const [chosen, choose] = useClusterNamespace(useVelero().cluster);
+  const [ns, setNs] = React.useState(chosen);
   return (
     <Box component="form" sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 1 }} onSubmit={e => {
       e.preventDefault();
-      update({ namespace: ns.trim() });
+      choose(ns.trim());
     }}>
       <TextField size="small" label="Velero's namespace" value={ns} onChange={e => setNs(e.target.value)} inputProps={{ spellCheck: false }} />
       <Action type="submit" variant="contained" disabled={!ns.trim()}>
