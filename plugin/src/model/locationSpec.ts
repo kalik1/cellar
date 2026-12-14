@@ -104,8 +104,46 @@ export function configProblems(provider: string | undefined, config: Record<stri
   return out;
 }
 
-/** Problems of the whole location (name, bucket, credentials). */
-export function locationProblems(l: BackupStorageLocation, taken: string[] = []): { field: string; text: string }[] {
+/** The store a location writes to: its endpoint's host (or the provider's cloud) and the bucket. */
+function storeOf(l: BackupStorageLocation): string {
+  let host = l.spec?.config?.s3Url ?? '';
+  try {
+    host = host ? new URL(host).host.toLowerCase() : `${l.spec?.provider ?? ''}:${l.spec?.config?.region ?? ''}`;
+  } catch {
+    /* keep it as written */
+  }
+  return `${host}|${l.spec?.objectStorage?.bucket ?? ''}`;
+}
+
+const trim = (p: string | undefined) => (p ?? '').replace(/^\/+|\/+$/g, '');
+
+/**
+ * Locations of the same bucket that would break each other. Velero checks
+ * that the folder a location uses (its prefix, or the bucket's root)
+ * holds only its own folders (backups, restores, kopia, metadata, plugins,
+ * restic): a location at the root of a bucket turns Unavailable once
+ * another one writes under a prefix there (seen on the dev cluster:
+ * "Backup store contains invalid top-level directories"), and two locations
+ * with the same prefix list each other's backups.
+ */
+export function bucketClashes(l: BackupStorageLocation, others: BackupStorageLocation[]): string[] {
+  const p = trim(l.spec?.objectStorage?.prefix);
+  const out: string[] = [];
+  for (const o of others) {
+    if (o.metadata.name === l.metadata.name || storeOf(o) !== storeOf(l)) continue;
+    const q = trim(o.spec?.objectStorage?.prefix);
+    const bucket = l.spec?.objectStorage?.bucket;
+    if (p === q) out.push(`${o.metadata.name} uses the same bucket${p ? ' and prefix' : ''}: each would list the other's backups as its own. Use another prefix.`);
+    else if (!q || p.startsWith(`${q}/`))
+      out.push(`${o.metadata.name} uses ${q ? `${bucket}/${q}` : `the root of ${bucket}`}: once this location writes there, Velero finds the folder ${(q ? p.slice(q.length + 1) : p).split('/')[0]} and turns ${o.metadata.name} Unavailable. Use another bucket.`);
+    else if (!p || q.startsWith(`${p}/`))
+      out.push(`${o.metadata.name} writes under ${bucket}/${q}: Velero finds that folder in ${p ? `${bucket}/${p}` : `the root of ${bucket}`} and turns this location Unavailable. Use another bucket or prefix.`);
+  }
+  return out;
+}
+
+/** Problems of the whole location (name, bucket, credentials, other locations of the same bucket). */
+export function locationProblems(l: BackupStorageLocation, taken: string[] = [], others: BackupStorageLocation[] = []): { field: string; text: string }[] {
   const out: { field: string; text: string }[] = [];
   const name = l.metadata.name;
   if (!name) out.push({ field: 'metadata.name', text: 'Give it a name.' });
@@ -116,6 +154,7 @@ export function locationProblems(l: BackupStorageLocation, taken: string[] = [])
   const prefix = l.spec?.objectStorage?.prefix;
   if (prefix && (prefix.startsWith('/') || prefix.endsWith('/'))) out.push({ field: 'spec.objectStorage.prefix', text: 'No "/" at the start or the end of the prefix.' });
   for (const p of configProblems(l.spec?.provider, l.spec?.config)) out.push({ field: `spec.config.${p.key}`, text: p.text });
+  for (const text of bucketClashes(l, others)) out.push({ field: 'spec.objectStorage.prefix', text });
   for (const [k, v] of [['validationFrequency', l.spec?.validationFrequency], ['backupSyncPeriod', l.spec?.backupSyncPeriod]] as const)
     if (v && !/^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$|^0$/.test(v)) out.push({ field: `spec.${k}`, text: `${v} is not a duration (1m, 30s, 1h).` });
   return out;

@@ -143,8 +143,8 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
             the bucket.
           </p>
           <p>
-            {d.backups.length === 1 ? 'Its record stays' : 'Their records stay'} listed in Cellar, but cannot be restored or deleted until a location named {name} exists again (adding it
-            back makes them usable). <Mono>velero backup-location delete</Mono> would also remove the records; Cellar leaves them.
+            {d.backups.length === 1 ? 'Its record stays' : 'Their records stay'} listed (checked on the dev cluster: Velero leaves them), but cannot be restored until a location named {name}{' '}
+            exists again: adding it back makes them usable. <Mono>velero backup-location delete</Mono> would also remove the records; Cellar leaves them.
           </p>
         </>
       ) : (
@@ -160,6 +160,8 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
   if (d.backups.length) consequences.push(`${d.backups.length} ${d.backups.length === 1 ? 'backup stays listed' : 'backups stay listed'}, unusable until a location named ${name} exists again.`);
   if (d.schedules.length) consequences.push(`${d.schedules.map(s => s.metadata.name).join(', ')} ${d.schedules.length === 1 ? 'names' : 'name'} it: their next backups fail validation until they name another location.`);
   if (d.isDefault) consequences.push('It is the default: backups and schedules that name no location fail until another one is made the default.');
+  const repos = v.repositories.items.filter(r => r.spec?.backupStorageLocation === name).length;
+  if (repos) consequences.push(`Its ${repos} volume data ${repos === 1 ? 'repository record stays' : 'repository records stay'} (velero backup-location delete would remove them); the repositories' data stays in the bucket.`);
   if (dropSecret) consequences.push(`Its credentials Secret ${d.secret} is deleted too.`);
   return previewChange({
     title: `Delete storage location ${name}`,

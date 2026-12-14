@@ -194,7 +194,7 @@ export function AddLocation() {
   const current = step === 'full' && draft ? draft : built();
   const net = { services: v.services.items, ingresses: v.ingresses.items, nodes: v.nodes.items };
   const place = locationPlace(current, net, v.ns);
-  const problems = locationProblems(current, v.locations.items.map(l => l.metadata.name));
+  const problems = locationProblems(current, v.locations.items.map(l => l.metadata.name), v.locations.items);
   const problem = (f: string) => problems.find(p => p.field === f)?.text ?? null;
   const keysOk = (typed.accessKeyId.trim() && typed.secretAccessKey.trim()) || s.kind === 'ceph';
   const reason = manageReason(v) ?? secretsReason(v) ?? (problems.length ? problems[0].text : !keysOk ? 'Type the access key' : null);

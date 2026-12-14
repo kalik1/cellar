@@ -231,7 +231,7 @@ export function EditLocation({ name }: { name: string }) {
   }, [draft, live]);
   if (!live) return v.locations.loaded ? <LocationMissing name={name} /> : <Page>{null}</Page>;
   if (!draft) return <Page>{null}</Page>;
-  const problems = locationProblems(draft);
+  const problems = locationProblems(draft, [], v.locations.items);
   const problem = (f: string) => problems.find(p => p.field === f)?.text ?? null;
   const place = places.get(name);
   const save = () => saveLocation(v, live, draft, typed, place ? { where: place.where, reason: place.reason } : null, () => nav.go('locations', name, ['new', 'vsl'].includes(name) ? 'route' : undefined));

@@ -1,4 +1,4 @@
-import { cleanConfig, configProblems, corsCommand, credentialsFile, credentialsSecret, defaultChange, dependents, fromBucketClaim, isBucketClass, locationProblems, newLocation } from './locationSpec';
+import { bucketClashes, cleanConfig, configProblems, corsCommand, credentialsFile, credentialsSecret, defaultChange, dependents, fromBucketClaim, isBucketClass, locationProblems, newLocation } from './locationSpec';
 import { backup, location } from './testing';
 
 describe('a new S3 location, as the AWS plugin v1.15.0 needs it', () => {
@@ -81,5 +81,28 @@ describe('default and delete', () => {
     expect(corsCommand('velero', 'https://s3.example.org', 'https://headlamp.example.org')).toBe(
       `aws s3api put-bucket-cors --bucket velero --endpoint-url https://s3.example.org --cors-configuration '{"CORSRules":[{"AllowedOrigins":["https://headlamp.example.org"],"AllowedMethods":["GET"],"AllowedHeaders":["*"],"MaxAgeSeconds":3000}]}'`
     );
+  });
+});
+
+describe('locations of the same bucket', () => {
+  const at = (name: string, prefix?: string, bucket = 'velero', s3Url = 'http://minio.minio.svc:9000') =>
+    newLocation({ name, namespace: 'velero', kind: 's3-compatible', bucket, prefix, s3Url, secret: 's', isFirst: false });
+  const root = at('minio-local');
+
+  it('a prefix in a bucket another location uses at its root breaks that one (seen on the dev cluster)', () => {
+    expect(bucketClashes(at('test', 'cellar-b-loc2'), [root])[0]).toMatch(/turns minio-local Unavailable/);
+    expect(locationProblems(at('test', 'cellar-b-loc2'), [], [root]).map(p => p.field)).toEqual(['spec.objectStorage.prefix']);
+  });
+
+  it('the root of a bucket where another location has a prefix breaks this one', () => {
+    expect(bucketClashes(at('new-root'), [at('other', 'x')])[0]).toMatch(/turns this location Unavailable/);
+  });
+
+  it('the same prefix twice, nested prefixes, and what is fine', () => {
+    expect(bucketClashes(at('a', 'p'), [at('b', 'p')])[0]).toMatch(/same bucket and prefix/);
+    expect(bucketClashes(at('a', 'p/q'), [at('b', 'p')])[0]).toMatch(/folder q/);
+    expect(bucketClashes(at('a', 'p1'), [at('b', 'p2')])).toEqual([]);
+    expect(bucketClashes(at('a', 'p'), [at('b', undefined, 'other-bucket')])).toEqual([]);
+    expect(bucketClashes(at('a', 'p'), [at('b', undefined, 'velero', 'https://s3.elsewhere.org')])).toEqual([]);
   });
 });
