@@ -274,7 +274,16 @@ function FullForm({ backup, setBackup, onBack, fromSchedule }: { backup: Backup;
   );
 }
 
-export function NewBackup({ query }: ViewProps) {
+export function NewBackup(props: ViewProps) {
+  const v = useVelero();
+  // A direct link or a reload renders before the schedules are read, and the form takes its first
+  // values once: wait for them, so ?schedule= starts from the schedule's template (as the restore
+  // wizard waits for the backups).
+  if (props.query.get('schedule') && !v.schedules.loaded) return <Page title="Back up now">{null}</Page>;
+  return <NewBackupForm {...props} />;
+}
+
+function NewBackupForm({ query }: ViewProps) {
   const v = useVelero();
   const scheduleName = query.get('schedule');
   const schedule = scheduleName ? v.schedules.items.find(s => s.metadata.name === scheduleName) : undefined;
