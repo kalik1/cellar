@@ -67,9 +67,9 @@ describe('Secrets', () => {
     expect(verbs('cellar-admin', '', 'secrets').filter(v => READ.includes(v))).toEqual(['get']);
   });
 
-  it('no role patches a Secret (the answer would carry it): written blind with create and update', () => {
-    for (const name of ALL_ROLES) expect(verbs(name, '', 'secrets'), name).not.toContain('patch');
-    expect(verbs('cellar-admin', '', 'secrets')).toEqual(['create', 'delete', 'get', 'update']);
+  it('cellar-admin writes Secrets blind: create, a merge patch of one key of an existing one, delete; never update (a PUT replaces the whole Secret)', () => {
+    for (const name of ALL_ROLES) expect(verbs(name, '', 'secrets'), name).not.toContain('update');
+    expect(verbs('cellar-admin', '', 'secrets')).toEqual(['create', 'delete', 'get', 'patch']);
   });
 
   it('cellar-viewer, cellar-operator and cellar-admin-cluster touch no Secret: only cellar-admin, bound in Velero\'s namespace', () => {

@@ -1,7 +1,8 @@
 /*
  * What can be done to a storage location: make it the default (the old
  * default unset first: with two, Velero keeps the newest), replace its
- * credentials (a Secret written blind, never shown or read back), delete it
+ * credentials (a Secret written blind, never shown or read back: an
+ * existing one has only its key replaced), delete it
  * (no data is deleted: its backups stay in the bucket; their records stay
  * listed, or are forgotten when the user chooses, after the location is
  * gone, as `velero backup-location delete` does).
@@ -85,7 +86,7 @@ function CredentialsDialog({ v, l, onClose }: { v: VeleroData; l: BackupStorageL
           ? shared
             ? `Its credentials were shared with ${dep.secretShared.join(', ')}: Cellar writes a Secret of its own, ${secretName}, and points the location at it. The others keep theirs.`
             : `Cellar writes the Secret ${secretName} and points the location at it.`
-          : `Cellar replaces the Secret ${secretName}: written blind, never read back or shown.`,
+          : `Cellar replaces the key ${key} of the Secret ${secretName}, blind (never read back or shown): its other keys stay.`,
         "Velero uses them at its next check of the location (every minute by default): Available means the bucket answered.",
       ],
       note: 'Secrets are written without reading them back; Cellar never shows their values.',

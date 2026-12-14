@@ -35,7 +35,9 @@
 #                         the Velero CLI in the server pod through
 #                         pods/exec), deleting backups (DeleteBackupRequests),
 #                         storage and snapshot locations and their credential
-#                         Secrets (written, never read back), Schedules, the
+#                         Secrets (created, or one key of an existing Secret
+#                         replaced by a merge patch: its other keys stay;
+#                         never read back, never a PUT), Schedules, the
 #                         ConfigMaps Velero reads (volume policies, resource
 #                         modifiers, node agent and repository settings),
 #                         repositories, cancelling transfers, restarting node
@@ -192,10 +194,12 @@ rules:
   - apiGroups: [velero.io]
     resources: [downloadrequests]
     verbs: [create, get]
-  # Credentials of storage locations: written by Cellar, never read back.
+  # Credentials of storage locations: created, or, when the Secret exists, a merge patch of the
+  # typed key only (its other keys, labels and owners stay). Never a PUT, never read back: the
+  # answer of a patch carries the whole Secret, and Cellar drops it.
   - apiGroups: ['']
     resources: [secrets]
-    verbs: [create, update, delete]
+    verbs: [create, patch, delete]
   # The keys of a Ceph bucket claim, read by name and copied into Velero's credentials (never shown).
   # In Velero's namespace only: this role is bound with a RoleBinding there.
   - apiGroups: ['']

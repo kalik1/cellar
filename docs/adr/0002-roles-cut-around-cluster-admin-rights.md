@@ -41,6 +41,17 @@ were added once the screens needed them (lead decision, 2026-12-14):
   location is deleted first, else that sync brings them back at once.
   Deleting a backup with its data stays a DeleteBackupRequest.
 
+Credentials are written blind, and never over a Secret Cellar did not
+make (review finding, 2026-12-14): a new Secret is created; when the
+Secret exists (asked with a dry-run create, which reads nothing), Cellar
+sends a merge patch of the typed key only (`stringData.<key>`), so its
+other keys, labels, annotations and owner references stay. A Secret the
+Helm chart made with the keys of two locations keeps both, and the next
+`helm upgrade` still finds its ownership metadata. So cellar-admin has
+`patch` on Secrets instead of `update`: Cellar never PUTs one. The answer
+of a patch carries the whole Secret, which cellar-admin may already get
+by name in that namespace; Cellar drops it unread.
+
 `cellar-viewer` and `cellar-operator` still touch no Secret.
 `cellar-viewer` may get one admission policy by name, Cellar's own
 (below), to say whether Kubernetes refuses hooks or only the role does.

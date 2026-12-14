@@ -10,9 +10,12 @@
  * server picks it up, and says so in status.phase FailedValidation with
  * status.validationErrors (the task's `until` reports them).
  *
- * Secrets are written blind (writeSecretBlind): created, or replaced with a
- * PUT without resourceVersion when they exist. Cellar never lists or patches
- * Secrets, and never shows what the API answers.
+ * Secrets are written blind (writeSecretKeys): created when they do not
+ * exist; when they do, a merge patch of the typed keys only
+ * (stringData.<key>), so their other keys, labels, annotations and owners
+ * stay. Never a PUT over a Secret. Cellar never lists or reads Secrets
+ * (whether one exists is asked with a dry-run create, secretExists), and
+ * drops what the API answers: a patch answer carries the whole Secret.
  *
  * Every applied write is recorded (src/api/fresh.ts): the screens show it at
  * once, and the list of its kind is read again.
@@ -20,7 +23,7 @@
 
 import { updatePatch } from '../model/patch';
 import { Obj } from '../model/types';
-import { DRY_RUN, kdelete, kjsonpatch, kpost, kput, objPath } from './client';
+import { DRY_RUN, kdelete, kjsonpatch, kmerge, kpost, kput, objPath } from './client';
 import { rememberWrite } from './fresh';
 import { KINDS } from './resources';
 
@@ -52,6 +55,11 @@ const NOTHING = Symbol('nothing');
 
 async function write(op: ChangeOp, obj: Obj, dryRun: boolean, before?: Obj | null): Promise<unknown> {
   const q = dryRun ? { ...DRY_RUN } : undefined;
+  // A Secret is never PUT: created, or its keys merged (writeSecretKeys).
+  if (obj.kind === 'Secret' && op !== 'delete') {
+    await writeSecretKeys(obj, dryRun);
+    return NOTHING;
+  }
   if (op === 'create') return kpost(pathOf(obj, true), obj, q);
   if (op === 'update') {
     if (!before) return kput(pathOf(obj), obj, q);
@@ -73,20 +81,52 @@ async function write(op: ChangeOp, obj: Obj, dryRun: boolean, before?: Obj | nul
   return kdelete(pathOf(obj), undefined, q);
 }
 
+/** The Secret as Cellar sends it: v1, no resourceVersion. */
+function secretBody(secret: Obj): Obj {
+  return { ...secret, apiVersion: 'v1', kind: 'Secret', metadata: { ...secret.metadata, resourceVersion: undefined } };
+}
+
+/** The merge patch that writes a Secret's keys and nothing else (its other keys, labels and owners stay). */
+export function secretKeysPatch(secret: Obj): { stringData?: Record<string, string>; data?: Record<string, string> } {
+  const s = secret as Obj & { stringData?: Record<string, string>; data?: Record<string, string> };
+  return { ...(s.stringData ? { stringData: s.stringData } : {}), ...(s.data ? { data: s.data } : {}) };
+}
+
+/** The keys a Secret write sets. */
+export const secretKeys = (secret: Obj): string[] => Object.keys({ ...(secret as any).data, ...(secret as any).stringData });
+
 /**
- * Creates a Secret, or replaces it when it exists (PUT without
- * resourceVersion: an unconditional update). Never reads it: the answer is
- * dropped, so no credential reaches a view or the activity log.
+ * Whether a Secret exists, without reading it: a dry-run create of an empty
+ * Secret of that name (409: it exists; nothing is stored). null when the API
+ * server does not say (a role that may not create Secrets there).
  */
-export async function writeSecretBlind(secret: Obj, dryRun = false): Promise<'created' | 'replaced'> {
-  const q = dryRun ? { ...DRY_RUN } : undefined;
-  const body = { ...secret, apiVersion: 'v1', kind: 'Secret', metadata: { ...secret.metadata, resourceVersion: undefined } };
+export async function secretExists(name: string, namespace: string): Promise<boolean | null> {
+  const body: Obj = { apiVersion: 'v1', kind: 'Secret', metadata: { name, namespace } };
   try {
-    await kpost(pathOf(body, true), body, q);
-    return 'created';
+    await kpost(pathOf(body, true), body, { ...DRY_RUN });
+    return false;
   } catch (e) {
-    if ((e as { status?: number }).status !== 409) throw e;
-    await kput(pathOf(body), body, q);
-    return 'replaced';
+    return (e as { status?: number }).status === 409 ? true : null;
   }
+}
+
+/**
+ * Writes a Secret's keys, blind: creates the Secret, or, when it exists
+ * (`exists`, or the create answers 409), sends a merge patch of those keys
+ * only. Never a PUT. The answer is dropped: no credential reaches a view or
+ * the activity log.
+ */
+export async function writeSecretKeys(secret: Obj, dryRun = false, exists?: boolean | null): Promise<'created' | 'replaced'> {
+  const q = dryRun ? { ...DRY_RUN } : undefined;
+  const body = secretBody(secret);
+  if (exists !== true) {
+    try {
+      await kpost(pathOf(body, true), body, q);
+      return 'created';
+    } catch (e) {
+      if ((e as { status?: number }).status !== 409) throw e;
+    }
+  }
+  await kmerge(pathOf(body), secretKeysPatch(body), q);
+  return 'replaced';
 }

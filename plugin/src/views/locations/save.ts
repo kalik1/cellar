@@ -32,13 +32,13 @@ export function saveLocation(v: VeleroData, before: BackupStorageLocation | null
     const cred = after.spec?.credential ?? { name: `${name}-credentials`, key: 'cloud' };
     if (!after.spec?.credential) after.spec = { ...(after.spec ?? {}), credential: cred };
     steps.push({ op: 'create', after: credentialsSecret(cred.name, v.ns, credentialsFile(typed.accessKeyId, typed.secretAccessKey, after.spec?.config?.profile || 'default'), cred.key), when: 'before' });
-    consequences.push(`Its credentials go in the Secret ${cred.name} (key ${cred.key}), written blind: Cellar never reads them back or shows them.`);
+    consequences.push(`Its credentials go in the Secret ${cred.name} (key ${cred.key}), written blind: Cellar never reads them back or shows them. If that Secret exists, only its key ${cred.key} is replaced.`);
   }
   if (typed.caPem.trim() && after.spec?.objectStorage?.caCertRef) {
     const ref = after.spec.objectStorage.caCertRef;
     const ca: Obj = { apiVersion: 'v1', kind: 'Secret', type: 'Opaque', metadata: { name: ref.name, namespace: v.ns, labels: { 'cellar.magesgate.com/made-by': 'cellar' } }, stringData: { [ref.key]: typed.caPem.trim() + '\n' } };
     steps.push({ op: 'create', after: ca, when: 'before' });
-    consequences.push(`The CA certificate goes in the Secret ${ref.name} (key ${ref.key}).`);
+    consequences.push(`The CA certificate goes in the Secret ${ref.name} (key ${ref.key}; if that Secret exists, only this key is replaced).`);
   }
   if (after.spec?.default)
     for (const l of v.locations.items.filter(x => x.spec?.default && x.metadata.name !== name)) {

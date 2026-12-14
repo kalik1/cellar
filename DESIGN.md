@@ -157,7 +157,9 @@ and Hangar's chassis.
   Backup's phase, a deleted backup gone), so the task ends with Velero's
   answer: a dry run checks the CRD schema only, Velero validates when it
   picks the object up (FailedValidation with its reasons). Secrets are
-  written blind (create, else PUT without resourceVersion) and never shown.
+  written blind and never shown: created, or, when one exists (a dry-run
+  create says so, reading nothing), a merge patch of the typed key only;
+  never a PUT. The preview says "replace key X of Secret Y" then.
 - **A write shows at once** (`api/fresh.ts`, one mechanism for every
   screen): `applyChange` records the API server's answer, which
   `useVelero()` lays over the list of its kind until the list holds that

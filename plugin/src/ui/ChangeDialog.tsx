@@ -7,7 +7,10 @@
  *
  * Secret values never show: `redact` lists the fields whose values the
  * preview replaces with a placeholder (a Secret's data and stringData by
- * default), and the answer of the API server is not shown.
+ * default), and the answer of the API server is not shown. A Secret that
+ * exists (asked with a dry-run create when the preview opens) is not
+ * replaced: the preview says "replace key X of Secret Y", and Apply sends a
+ * merge patch of that key only (src/api/apply.ts writeSecretKeys).
  *
  * One change may write several objects (`others`: a location and its
  * credentials Secret, the two schedules of a protection plan, the old
@@ -27,7 +30,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import TextField from '@mui/material/TextField';
 import yaml from 'js-yaml';
 import React from 'react';
-import { applyChange, ChangeOp, writeSecretBlind } from '../api/apply';
+import { applyChange, ChangeOp, secretExists, secretKeys, secretKeysPatch, writeSecretKeys } from '../api/apply';
 import { errorText } from '../api/client';
 import { runTask } from '../api/tasks';
 import { cleanForDiff, diffLines, withContext } from '../model/diff';
@@ -133,6 +136,26 @@ function redacted(o: Obj | null | undefined, paths: string[]): Obj | null | unde
 
 const toYaml = (o: Obj | null | undefined) => (o ? yaml.dump(cleanForDiff(o), { noRefs: true, lineWidth: 120 }) : '');
 
+const objOf = (st: ChangeStep) => (st.op === 'delete' ? st.before : st.after) as Obj | null | undefined;
+const isSecretWrite = (st: ChangeStep) => st.op !== 'delete' && objOf(st)?.kind === 'Secret';
+
+/**
+ * What a step does, in words. A Secret write depends on whether the Secret
+ * exists (undefined: still asking; null: the API server did not say).
+ */
+export function stepWords(st: ChangeStep, exists?: boolean | null): string {
+  const obj = objOf(st);
+  const name = obj?.metadata?.name || (obj?.metadata?.generateName ? `${obj.metadata.generateName}…` : '');
+  if (obj?.kind === 'Secret' && st.op !== 'delete') {
+    const keys = secretKeys(obj);
+    const k = `${keys.length === 1 ? 'key' : 'keys'} ${keys.join(', ')}`;
+    if (exists === true) return `replace ${k} of Secret ${name} (its other keys stay)`;
+    if (exists === false) return `create Secret ${name}`;
+    return `create Secret ${name}, or replace ${k} if it exists${exists === undefined ? ' (checking whether it exists…)' : ''}`;
+  }
+  return `${st.op === 'create' ? 'create' : st.op === 'delete' ? 'delete' : 'change'} ${obj?.kind ?? 'object'} ${name}`;
+}
+
 /** Opens the preview; resolves true when applied, false when cancelled. */
 export function previewChange(o: ChangeOptions): Promise<boolean> {
   return new Promise(resolve => {
@@ -160,36 +183,57 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
     () => [...(o.others ?? []).filter(x => x.when !== 'after'), { op: o.op, before: o.before, after: o.after }, ...(o.others ?? []).filter(x => x.when === 'after')],
     [o]
   );
+  // Whether each Secret the change writes exists (asked once, without reading it).
+  const [exists, setExists] = React.useState<Record<number, boolean | null>>({});
+  React.useEffect(() => {
+    let alive = true;
+    steps.forEach((st, i) => {
+      const obj = objOf(st);
+      if (!isSecretWrite(st) || !obj) return;
+      secretExists(obj.metadata.name, obj.metadata.namespace ?? '').then(x => alive && setExists(e => ({ ...e, [i]: x })));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [steps]);
   const lines = React.useMemo(() => {
     const out: ReturnType<typeof withContext> = [];
     steps.forEach((st, i) => {
-      const obj = (st.op === 'delete' ? st.before : st.after) as Obj | null | undefined;
+      const obj = objOf(st);
       const hide = obj === subject ? redact : obj?.kind === 'Secret' ? ['data', 'stringData'] : [];
-      const before = st.op === 'create' ? '' : toYaml(redacted(st.before, hide));
-      const after = st.op === 'delete' ? '' : toYaml(redacted(st.after, hide));
-      const d = diffLines(before, after);
-      if (steps.length > 1) out.push({ kind: 'gap', text: `${i + 1} of ${steps.length}: ${st.op === 'create' ? 'create' : st.op === 'delete' ? 'delete' : 'change'} ${obj?.kind ?? 'object'} ${obj?.metadata?.name ?? ''}` });
+      let d: ReturnType<typeof diffLines>;
+      if (isSecretWrite(st) && exists[i] === true && obj) {
+        // An existing Secret: only its typed keys are written.
+        d = diffLines('', yaml.dump(redacted(secretKeysPatch(obj) as unknown as Obj, ['data', 'stringData']), { noRefs: true, lineWidth: 120 }));
+      } else {
+        const before = st.op === 'create' ? '' : toYaml(redacted(st.before, hide));
+        const after = st.op === 'delete' ? '' : toYaml(redacted(st.after, hide));
+        d = diffLines(before, after);
+      }
+      if (steps.length > 1) out.push({ kind: 'gap', text: `${i + 1} of ${steps.length}: ${stepWords(st, exists[i])}` });
       out.push(...(st.op === 'update' ? withContext(d, 4) : d));
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steps]);
+  }, [steps, exists]);
   const typedOk = !o.typeToConfirm || typed === o.typeToConfirm;
   const verb = o.op === 'create' ? 'Create' : o.op === 'delete' ? 'Delete' : 'Change';
   const name = subject?.metadata?.name || (subject?.metadata?.generateName ? `${subject.metadata.generateName}…` : '');
   const what = `${subject?.kind ?? 'object'} ${subject?.metadata?.namespace ? `${subject.metadata.namespace}/` : ''}${name}`;
+  const mainIndex = (o.others ?? []).filter(x => x.when !== 'after').length;
+  const mainWords = isSecretWrite(steps[mainIndex]) ? stepWords(steps[mainIndex], exists[mainIndex]).replace(/^./, c => c.toUpperCase()) : `${verb} ${what}`;
 
-  const writeOne = async (st: ChangeStep, dryRun: boolean): Promise<Obj | null> => {
-    const obj = (st.op === 'delete' ? st.before : st.after) as Obj;
-    if (obj?.kind === 'Secret' && st.op !== 'delete') return writeSecretBlind(obj, dryRun).then(() => null);
+  const writeOne = async (st: ChangeStep, dryRun: boolean, i: number): Promise<Obj | null> => {
+    const obj = objOf(st) as Obj;
+    if (isSecretWrite(st)) return writeSecretKeys(obj, dryRun, exists[i]).then(() => null);
     // applyChange records the write, so every screen shows it at once (src/api/fresh.ts).
     return (await applyChange(st.op, obj, dryRun, st.before)) as Obj | null;
   };
   /** Writes every step in order; resolves with the main object's answer. */
   const write = async (dryRun: boolean): Promise<Obj | null> => {
     let main: Obj | null = null;
-    for (const st of steps) {
-      const r = await writeOne(st, dryRun);
+    for (const [i, st] of steps.entries()) {
+      const r = await writeOne(st, dryRun, i);
       if (st.op === o.op && st.before === o.before && st.after === o.after) main = r;
     }
     return main;
@@ -245,7 +289,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
           </Box>
         )}
         <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-          {verb} {what}
+          {mainWords}
           {steps.length > 1 ? `, and ${steps.length - 1} other ${steps.length === 2 ? 'object' : 'objects'} (in the order shown)` : ''} in Kubernetes. {o.note ?? actorNote(subject, o.op)}
         </Box>
         <Box
