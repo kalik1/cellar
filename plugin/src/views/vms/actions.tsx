@@ -146,7 +146,8 @@ export function restoreVm(v: VeleroData, r: VmRow): void {
 function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => void }) {
   const t = useTokens();
   const points = r.backups.filter(x => isRestorable(x.backup));
-  const [pick, setPick] = React.useState<string | undefined>(points[0]?.backup.metadata.name);
+  // Start on the newest point that surely holds the VM (made for it, or its whole namespace).
+  const [pick, setPick] = React.useState<string | undefined>((points.find(x => x.cover !== 'part') ?? points[0])?.backup.metadata.name);
   const ns = r.vm.metadata.namespace ?? '';
   const [target, setTarget] = React.useState<string | undefined>(ns);
   const chosen = points.find(x => x.backup.metadata.name === pick);
