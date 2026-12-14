@@ -151,6 +151,7 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
   const [target, setTarget] = React.useState<string | undefined>(ns);
   const chosen = points.find(x => x.backup.metadata.name === pick);
   const now = Date.now();
+  const plugin = kubevirtPluginLoaded(v.server.plugins);
   const restore = (b: Backup) => {
     close();
     const name = suggestName(`${r.vm.metadata.name}-restore`, Date.now());
@@ -160,14 +161,19 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
       op: 'create',
       after: obj,
       action: 'Restore',
+      // The row comes from the live list: the VM is there, whatever its status says.
       warning:
-        target === ns && r.vm.status?.printableStatus !== undefined
-          ? `The VM still exists in ${ns}: Velero does not overwrite what exists, it skips it with a warning. Delete the VM first, or restore to another namespace.`
-          : undefined,
-      consequences: [
-        `Velero creates the VM, its DataVolumes and claims in ${target || ns}; the KubeVirt plugin leaves the running instance and launcher pod out and starts the VM as its run strategy says.`,
-        'The Restore completes before the disks are filled: a claim is filled from its snapshot or copy when its pod starts.',
-      ],
+        target === ns ? `The VM still exists in ${ns}: Velero does not overwrite what exists, it skips it with a warning. Delete the VM first, or restore to another namespace.` : undefined,
+      consequences: plugin
+        ? [
+            `Velero creates the VM, its DataVolumes and claims in ${target || ns}; the KubeVirt plugin leaves the running instance and launcher pod out and starts the VM as its run strategy says.`,
+            'The Restore completes before the disks are filled: a claim is filled from its snapshot or copy when its pod starts.',
+          ]
+        : [
+            `Velero runs without its KubeVirt plugin: a backup made for a VM without it holds the VirtualMachine object only. Velero creates the VM in ${target || ns} without its disks${
+              r.claims.length === 1 ? `; it uses the claim ${r.claims[0]} if it exists there` : r.claims.length ? `; it uses the claims ${r.claims.join(', ')} if they exist there` : ''
+            }.`,
+          ],
       until: { type: 'phase', kind: 'Restore', namespace: v.ns, name, done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'], missingMs: 60_000 },
     });
   };
