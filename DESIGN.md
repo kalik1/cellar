@@ -337,7 +337,10 @@ plugin/
   the devlab needs 107) and, on their own budget, 30 cluster-wide kinds,
   with at most 6 requests in flight for every check together. What the
   role cannot list, and the kinds past a budget (with their number), are
-  said ("Not checked"), never claimed absent.
+  said ("Not checked"), never claimed absent. A check answers for the
+  target namespaces of the mapping it ran for only: a changed mapping
+  clears it while the next check runs, so a new target never reads "none
+  of these objects are there" from an older report.
 - The Ceph bucket flow (ObjectBucketClaim) and k4all's read-only flags are
   built and unit-tested, not run on a cluster with Rook or on k4all.
 - Tables render 300 rows, then "Show all"; logs the last 3000 lines.

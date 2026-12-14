@@ -33,6 +33,7 @@ function answer(path: string) {
 }
 
 import { clusterWideWords, findObjectConflicts, foundIn, MAX_IN_FLIGHT, MAX_LISTS } from './conflicts';
+import { targetNote } from './MappingBand';
 
 const row = (gvk: string, name: string, namespace = '') => ({ gvk, kind: gvk.split('/').pop() as string, namespace, name });
 const rows = [
@@ -155,6 +156,49 @@ describe('findObjectConflicts', () => {
   it('before the check: no claim', () => {
     expect(foundIn(null, 'shop')).toBeUndefined();
     expect(clusterWideWords(null)).toMatch(/could not check them/);
+  });
+
+  describe('a report answers only for the targets of the mapping it was made for (prod remapped to staging)', () => {
+    // The backup holds prod's ConfigMap settings; prod and staging both exist; settings exists in prod only.
+    const prodRows = [row('v1/Namespace', 'prod'), row('v1/ConfigMap', 'settings', 'prod')];
+    const both = new Set(['prod', 'staging']);
+    const restored = (target: string) => ({ source: 'prod', target, items: 2, restored: true, renamed: target !== 'prod', exists: true });
+    beforeEach(() => {
+      api.lists['/api/v1/namespaces/prod/configmaps'] = ['settings'];
+      api.lists['/api/v1/namespaces/staging/configmaps'] = [];
+    });
+
+    it('the report of prod→prod says nothing about staging: while the next check runs, staging is not "none of these objects are there"', async () => {
+      const old = await findObjectConflicts(prodRows, ns => (ns === 'prod' ? 'prod' : null), both);
+      expect(old.targets).toEqual(['prod']);
+      expect(foundIn(old, 'prod')).toBe(1);
+      expect(foundIn(old, 'staging')).toBeUndefined();
+      // The band's note for staging with "Update them" while the new check runs: no ok tone, no "none".
+      const note = targetNote(restored('staging'), 'update', foundIn(old, 'staging'));
+      expect(note.tone).not.toBe('ok');
+      expect(note.text).not.toMatch(/none of these objects/);
+    });
+
+    it('the check of prod→staging answers for staging, and not for prod', async () => {
+      const next = await findObjectConflicts(prodRows, ns => (ns === 'prod' ? 'staging' : null), both);
+      expect(next.targets).toEqual(['staging']);
+      expect(api.paths).toContain('/api/v1/namespaces/staging/configmaps');
+      expect(foundIn(next, 'staging')).toBe(0);
+      expect(targetNote(restored('staging'), 'update', foundIn(next, 'staging'))).toEqual({ tone: 'ok', text: 'exists, none of these objects are there' });
+      expect(foundIn(next, 'prod')).toBeUndefined();
+    });
+
+    it('a target the backup holds no namespaced object for (only its Namespace object) is one the check answers for', async () => {
+      const r = await findObjectConflicts([row('v1/Namespace', 'prod')], ns => (ns === 'prod' ? 'staging' : null), both);
+      expect(r.targets).toEqual(['staging']);
+      expect(foundIn(r, 'staging')).toBe(0);
+    });
+
+    it('a target that does not exist yet, or a namespace not restored, is no target', async () => {
+      const r = await findObjectConflicts(prodRows, ns => (ns === 'prod' ? 'prod-copy' : null), both);
+      expect(r.targets).toEqual([]);
+      expect(foundIn(r, 'prod-copy')).toBeUndefined();
+    });
   });
 
   it('a restore without cluster objects checks none of them', async () => {

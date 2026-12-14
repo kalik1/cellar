@@ -111,18 +111,24 @@ export function RestoreWizard({ query }: ViewProps) {
   const mapped = Object.entries(spec?.namespaceMapping ?? {}).some(([a, b]) => b && a !== b);
   const sig = JSON.stringify([targets.map(r => `${r.source}>${r.target}`), !!list.data, clusterScoped]);
   React.useEffect(() => {
+    // A new mapping: the last report answers for the last mapping only, so it goes before the new check runs
+    // (a target it never covered must not read "none of these objects are there").
+    setReport(null);
     if (!list.data?.json || (!targets.length && !clusterScoped)) {
-      setReport(null);
+      setChecking(false);
       return;
     }
     let alive = true;
     setChecking(true);
     const map = new Map(rows.map(r => [r.source, r.restored ? r.target : null]));
-    findObjectConflicts(resourceRows(resourceListOf(list.data.json)), ns => map.get(ns) ?? null, new Set(clusterNs), { clusterScoped }).then(r => {
-      if (!alive) return;
-      setReport(r);
-      setChecking(false);
-    });
+    findObjectConflicts(resourceRows(resourceListOf(list.data.json)), ns => map.get(ns) ?? null, new Set(clusterNs), { clusterScoped }).then(
+      r => {
+        if (!alive) return;
+        setReport(r);
+        setChecking(false);
+      },
+      () => alive && setChecking(false)
+    );
     return () => {
       alive = false;
     };

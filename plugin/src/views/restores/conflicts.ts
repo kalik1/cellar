@@ -39,6 +39,11 @@ export interface ConflictReport {
   unchecked: string[];
   /** Kinds left out by the budgets: in target namespaces, and cluster-wide. */
   cut: { namespaced: number; clusterWide: number };
+  /**
+   * The existing target namespaces this check was for (the mapping it was started with): a report
+   * says nothing about any other namespace, such as a new target while the next check runs.
+   */
+  targets: string[];
 }
 
 /** Lists Cellar makes at most: one per kind and target namespace; one per cluster-wide kind, on its own budget. */
@@ -104,7 +109,16 @@ const CLUSTER_SKIPPED = new Set(['v1/Namespace', 'v1/PersistentVolume']);
  */
 export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: string) => string | null, existingNamespaces: Set<string>, opts: { clusterScoped?: boolean } = {}): Promise<ConflictReport> {
   const groups = new Map<string, { gvk: string; namespace: string; names: Set<string> }>();
+  // Every existing namespace the mapping restores into, also one the backup holds no namespaced object of
+  // (only its Namespace object): the report answers for these, and only these.
+  const targets = new Set<string>();
+  const aim = (source: string) => {
+    const t = targetOf(source);
+    if (t && existingNamespaces.has(t)) targets.add(t);
+  };
   for (const r of rows) {
+    if (r.namespace) aim(r.namespace);
+    else if (r.gvk === 'v1/Namespace') aim(r.name);
     if (!r.namespace) {
       if (!opts.clusterScoped || CLUSTER_SKIPPED.has(r.gvk)) continue;
       const k = `${r.gvk}|`;
@@ -126,7 +140,7 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
   const work = [...namespaced.slice(0, MAX_LISTS), ...clusterWide.slice(0, MAX_CLUSTER_LISTS)];
   const cutNs = namespaced.slice(MAX_LISTS);
   const cutCluster = clusterWide.slice(MAX_CLUSTER_LISTS);
-  const report: ConflictReport = { conflicts: [], checked: 0, unknown: [], unchecked: [], cut: { namespaced: cutNs.length, clusterWide: cutCluster.length } };
+  const report: ConflictReport = { conflicts: [], checked: 0, unknown: [], unchecked: [], cut: { namespaced: cutNs.length, clusterWide: cutCluster.length }, targets: [...targets].sort() };
   const unchecked = new Set<string>();
   if (cutNs.length) {
     const where = [...new Set(cutNs.map(g => g.namespace))].sort();
@@ -178,11 +192,12 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
 
 /**
  * How many of the backup's objects exist in target namespace `ns`, as far
- * as Cellar checked: undefined (no claim) before the check, and when none
- * was found but some kind there was not checked.
+ * as Cellar checked: undefined (no claim) before the check, for a namespace
+ * the check was not for (a report of an earlier mapping, while the next
+ * check runs), and when none was found but some kind there was not checked.
  */
 export function foundIn(report: ConflictReport | null, ns: string): number | undefined {
-  if (!report) return undefined;
+  if (!report || !report.targets.includes(ns)) return undefined;
   const n = report.conflicts.filter(c => c.namespace === ns).reduce((sum, c) => sum + c.names.length, 0);
   return n === 0 && report.unchecked.includes(ns) ? undefined : n;
 }
