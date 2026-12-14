@@ -141,7 +141,8 @@ function LabelBand({ b, holds }: { b: Backup; holds: { namespace: string; count:
   const newer = v.backups.items.some(x => x.metadata.labels?.[LABELS.scheduleName] === schedule && backupTime(x) > backupTime(b) && isRestorable(x));
   const delReason = deleteReason(v, b);
   const vol = d?.volumes;
-  const volumeWords = vol
+  const saved = !!d && d.durability !== 'nothing' && d.durability !== 'pending';
+  const volumeWords = vol && saved
     ? [
         vol.copied ? `${vol.copied} copied out with the data mover` : '',
         vol.files ? `${vol.files} copied as files` : '',
@@ -212,14 +213,17 @@ function LabelBand({ b, holds }: { b: Backup; holds: { namespace: string; count:
               {vol?.estimated ? ' (from its status)' : ''}.
             </Typography>
           )}
-          {vol && !volumeWords.length && isBackupFinal(b) && <Typography sx={{ fontSize: t.type.body, color: t.vaultMuted, mt: 0.75 }}>No volume data: only resources.</Typography>}
+          {vol && saved && !volumeWords.length && isBackupFinal(b) && <Typography sx={{ fontSize: t.type.body, color: t.vaultMuted, mt: 0.75 }}>No volume data: only resources.</Typography>}
         </Box>
         <KV
           onBand
           labelWidth={120}
           rows={[
             ['Taken', start ? `${dateTime(start, now)} (${relative(start, now)})${end ? `, took ${spanShort(end - start)}` : ''}` : 'not started'],
-            ['Kept until', exp ? (exp < now ? `expired ${relative(exp, now)}` : `${dateTime(exp, now)} (${relative(exp, now)})`) : '—'],
+            [
+              saved || !isBackupFinal(b) ? 'Kept until' : 'Velero removes it',
+              exp ? (exp < now ? `expired ${relative(exp, now)}` : `${dateTime(exp, now)} (${relative(exp, now)})`) : '—',
+            ],
             [
               'Made by',
               schedule ? (

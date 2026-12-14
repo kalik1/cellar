@@ -14,7 +14,7 @@ import { useNow, usePlaces } from '../../api/derived';
 import { readItems, useVelero } from '../../api/velero';
 import { BackupRow, backupRow, filterRows, Filters, filtersFrom, filtersQuery, isFiltered, NO_FILTERS, PHASE_FILTERS } from '../../model/backupList';
 import { volumeCounts } from '../../model/durability';
-import { dateTime, relative, spanShort } from '../../model/format';
+import { count, dateTime, relative, spanShort } from '../../model/format';
 import { METHOD_WORDS } from '../../model/volumes';
 import { ListProblem } from '../../shell/Gate';
 import { backupHref, hrefFor, newBackupHref, ViewProps } from '../../shell/nav';
@@ -58,7 +58,7 @@ export function BackupList({ query }: ViewProps) {
     { id: 'name', header: 'Backup', sort: r => r.name, cell: r => <Mono>{r.name}</Mono>, width: 300 },
     { id: 'result', header: 'Result', sort: r => r.phase.word, cell: r => <StateLabel tone={r.phase.tone}>{r.phase.word}</StateLabel> },
     { id: 'at', header: 'Taken', sort: r => r.at, cell: r => <span title={new Date(r.at).toLocaleString()}>{dateTime(r.at, now)}</span> },
-    { id: 'took', header: 'Took', sort: r => r.took ?? -1, cell: r => (r.took === null ? '—' : spanShort(r.took)), align: 'right', minWidth: 900 },
+    { id: 'took', header: 'Took', sort: r => r.took ?? -1, cell: r => (r.took === null ? '—' : spanShort(r.took)), align: 'right', minWidth: 1360 },
     {
       id: 'expires',
       header: 'Kept until',
@@ -96,11 +96,10 @@ export function BackupList({ query }: ViewProps) {
     },
     {
       id: 'problems',
-      header: 'Errors, warnings',
+      header: 'Problems',
       sort: r => r.errors * 1000 + r.warnings,
-      cell: r => (r.errors || r.warnings ? `${r.errors}, ${r.warnings}` : '—'),
-      align: 'right',
-      minWidth: 1300,
+      cell: r => [r.errors ? count(r.errors, 'error') : '', r.warnings ? count(r.warnings, 'warning') : ''].filter(Boolean).join(', ') || '—',
+      minWidth: 1500,
     },
   ];
 

@@ -21,6 +21,12 @@ DownloadRequests (their status holds a presigned URL) and never a Secret.
 
 ## Consequences
 
+- Creating a Backup is not harmless either: its `spec.hooks` run commands
+  in the matching pods of the namespaces it includes, through Velero's
+  service account. cellar-operator keeps it (backing up is its job), so
+  give it to people trusted to run commands in the namespaces they back up;
+  a later version could refuse hooks for operators with an admission policy.
+
 - An operator sees logs and contents only when an admin shares them; the UI
   says so ("Reading a backup's files needs the cellar-admin role").
 - `plugin/src/distribution.test.ts` pins the cut.
