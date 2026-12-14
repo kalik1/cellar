@@ -8,8 +8,9 @@
  *   under it (an editor for the whole object, a YAML field).
  * - mode: edit (a form edits it), show (Velero or a controller writes it;
  *   Cellar shows it), deprecated (shown when set, never written).
- * - status: done when the screen is built, pending when the view is still
- *   a placeholder. The agent that builds the view flips it.
+ * - status: done when the screen that edits or shows it is built. Every
+ *   entry of Velero 1.19.0 is done (coverage.test.ts); a new Velero
+ *   version's fields come in pending until a screen takes them.
  */
 
 import { View } from '../../shell/nav';

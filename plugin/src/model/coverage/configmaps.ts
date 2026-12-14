@@ -15,7 +15,7 @@ export interface ConfigMapCover {
   status: CoverageStatus;
 }
 
-const k = (configMap: string, view: View, where: string, keys: string[], status: CoverageStatus = 'pending'): ConfigMapCover[] =>
+const k = (configMap: string, view: View, where: string, keys: string[], status: CoverageStatus): ConfigMapCover[] =>
   keys.map(key => ({ configMap, key, view, where, status }));
 
 // The keys are Velero 1.19.0's code (pkg/types/node_agent.go, pkg/types/repo_maintenance.go,
