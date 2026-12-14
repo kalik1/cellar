@@ -228,6 +228,19 @@ export const VM_BACKUP_HOLDS = [
   'Not the rest of the namespace: other VMs, Services, ConfigMaps and Secrets the VM does not reference.',
 ];
 
+/**
+ * What a VM backup holds, with or without Velero's KubeVirt plugin. Without
+ * it the policy's allowlist collects the VirtualMachine only (seen on
+ * Velero 1.19.0: the VM, its CRD and the namespace object, 3 items).
+ */
+export function vmBackupHolds(plugin: boolean): string[] {
+  if (plugin) return VM_BACKUP_HOLDS;
+  return [
+    'Velero runs without its KubeVirt plugin: the backup holds the VirtualMachine object only (with its CRD and the namespace object), not its disks, DataVolumes or running instance. A restore brings the VM back without its disks.',
+    VM_BACKUP_HOLDS[1],
+  ];
+}
+
 /** A Restore of a VM backup, into its namespace or another one. */
 export function vmRestore(backup: Backup, vm: Obj, o: { name: string; veleroNs: string; targetNamespace?: string }): Obj {
   const ns = vm.metadata.namespace ?? '';

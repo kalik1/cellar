@@ -1,7 +1,7 @@
 import yaml from 'js-yaml';
 import { parsePolicies } from './policies';
 import { backup, ns, obj, schedule, T } from './testing';
-import { freezeOf, kubevirtPluginLoaded, vmBackup, vmClaims, vmPolicyConfigMap, vmRackRows, vmRestore, vmRows } from './vms';
+import { freezeOf, kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmClaims, vmPolicyConfigMap, vmRackRows, vmRestore, vmRows } from './vms';
 
 // Fixtures shaped as KubeVirt 1.9 serves them (not from a live cluster: the devlab has no KubeVirt).
 const vm = (name: string, o: { status?: string; volumes?: any[] } = {}) =>
@@ -92,6 +92,18 @@ describe('virtual machines', () => {
     // Never narrows the resources: the plugin refuses a running VM without its VMI and pod.
     expect(b.spec?.includedResources).toBeUndefined();
     expect(b.metadata.labels).toEqual({ 'cellar.magesgate.com/vm': 'db', 'cellar.magesgate.com/vm-namespace': 'vms' });
+  });
+
+  it('says what a VM backup holds, with and without the KubeVirt plugin', () => {
+    // With the plugin: the VM's graph, and not the rest of the namespace.
+    expect(vmBackupHolds(true).join(' ')).toMatch(/DataVolumes and PVCs .* what the KubeVirt plugin of Velero adds/);
+    expect(vmBackupHolds(true).join(' ')).toMatch(/Not the rest of the namespace/);
+    // Without it (seen on Velero 1.19.0): the policy lists VirtualMachines only, so the VM object
+    // (with its CRD and the namespace object), never its disks.
+    const bare = vmBackupHolds(false).join(' ');
+    expect(bare).toMatch(/VirtualMachine object only/);
+    expect(bare).toMatch(/not its disks/);
+    expect(bare).not.toMatch(/what the KubeVirt plugin of Velero adds/);
   });
 
   it('restore a VM backup, to its namespace or another', () => {

@@ -26,7 +26,7 @@ import { suggestName } from '../../model/names';
 import { isRestorable } from '../../model/phase';
 import { backupTime } from '../../model/runs';
 import { Backup, Obj } from '../../model/types';
-import { VM_BACKUP_HOLDS, vmBackup, vmPolicyConfigMap, vmPolicyName, vmRestore,VmRow } from '../../model/vms';
+import { kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmPolicyConfigMap, vmPolicyName, vmRestore, VmRow } from '../../model/vms';
 import { Method, METHOD_MEANING, METHOD_WORDS, methodSpec } from '../../model/volumes';
 import { backupHref, restoreFromHref } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -57,6 +57,7 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
   const existing = cms.find(c => c.metadata.name === policyName) ?? null;
   // A ConfigMap of that name that says something else is replaced: a wrong policy would back up the whole namespace.
   const hasPolicy = !!existing && JSON.stringify(existing.data ?? {}) === JSON.stringify(want.data);
+  const plugin = kubevirtPluginLoaded(v.server.plugins);
   const go = async () => {
     close();
     if (!hasPolicy) {
@@ -68,7 +69,7 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
         after: cm,
         action: existing ? 'Fix policy' : 'Create policy',
         consequences: [
-          `A resource policy in ${v.ns}: in the namespace ${ns}, a backup naming it starts from the VirtualMachine ${vm.metadata.name} only; the KubeVirt plugin adds what the VM needs.`,
+          `A resource policy in ${v.ns}: in the namespace ${ns}, a backup naming it starts from the VirtualMachine ${vm.metadata.name} only; ${plugin ? 'the KubeVirt plugin adds what the VM needs' : 'without the KubeVirt plugin, nothing is added to it'}.`,
           'Made once per VM, reused by its later backups. Next: the backup itself.',
         ],
       });
@@ -81,8 +82,12 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
       op: 'create',
       after: b,
       action: 'Back up now',
-      consequences: [...VM_BACKUP_HOLDS, `Volumes: ${METHOD_WORDS[method].toLowerCase()}. Kept for ${spanWords(ttl)}.`],
-      note: 'Velero reads which kinds the cluster serves every 5 minutes: right after KubeVirt is installed, a VM backup ends partly failed ("Cannot resolve kind"); back up again a few minutes later.',
+      consequences: [...vmBackupHolds(plugin), `Volumes: ${METHOD_WORDS[method].toLowerCase()}. Kept for ${spanWords(ttl)}.`],
+      // Velero 1.19 resolves a policy kind with discovery by resource name only: the full name
+      // (virtualmachines.kubevirt.io) never resolves and is used as it is, which still matches the
+      // VMs, and logs a warning (seen live). A bare "virtualmachines" would resolve, but matches
+      // nothing when another API group also serves virtualmachines: the full name stays.
+      note: 'Velero adds one warning to each VM backup, "Cannot resolve kind via discovery, using as-is": expected, the policy names VirtualMachines by their full name and still picks the VM. Velero reads which kinds the cluster serves every 5 minutes: right after KubeVirt is installed, back up again a few minutes later.',
       until: { type: 'phase', kind: 'Backup', namespace: v.ns, name, done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'], missingMs: 60_000 },
     });
   };
@@ -93,7 +98,9 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-          The VM with its disks, running instance and what it references, from the namespace <Mono>{ns}</Mono>; nothing else of the namespace.
+          {plugin ? 'The VM with its disks, running instance and what it references, from the namespace ' : 'The VirtualMachine object only, from the namespace '}
+          <Mono>{ns}</Mono>
+          {plugin ? '; nothing else of the namespace.' : ": without Velero's KubeVirt plugin, not its disks or running instance."}
         </Box>
         <RadioRows<Method>
           name="vm-method"
