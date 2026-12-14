@@ -1,0 +1,174 @@
+# Roles for Cellar users other than cluster-admin.
+#
+#   cellar-viewer         sees every Velero object Cellar shows (backups,
+#                         schedules, restores, storage locations, snapshot
+#                         locations, repositories, data movement, delete
+#                         requests) and what Cellar draws around them:
+#                         namespaces, volumes, StorageClasses, snapshot
+#                         classes and snapshots, CSI drivers, nodes, the
+#                         Velero Deployment and node agents, Services and
+#                         Ingresses (to tell whether a storage location is
+#                         inside this cluster), ConfigMaps (the policies and
+#                         settings Velero reads), virtual machines.
+#                         Never Secrets, and never DownloadRequests: their
+#                         status holds a presigned URL to a backup's files,
+#                         which include the Secrets it saved.
+#   cellar-operator       + backs up and restores: creates Backups, Restores,
+#                         DeleteBackupRequests (deleting a backup and its
+#                         data), DownloadRequests (logs, results and contents
+#                         of backups and restores) and ServerStatusRequests
+#                         (the server's version and plugins). A backup holds
+#                         the Secrets of the namespaces it saved, and a
+#                         restore can put them in another namespace: give
+#                         this role to people who may read those Secrets.
+#   cellar-admin          (bind with a RoleBinding in Velero's namespace,
+#                         together with cellar-operator) + manages Velero:
+#                         storage locations and snapshot locations and their
+#                         credential Secrets (written, never read back),
+#                         Schedules, the ConfigMaps Velero reads (volume
+#                         policies, resource modifiers, node agent and
+#                         repository settings), repositories, cancelling
+#                         transfers, restarting node agents, deleting restore
+#                         records, the server's log, and commands in the
+#                         Velero server pod (pods/exec) to read logs and
+#                         results when the browser cannot reach the storage
+#                         location. Exec there runs as Velero's service
+#                         account, which is cluster-admin by default: this is
+#                         a cluster administrator's role.
+#   cellar-admin-cluster  (bind with a ClusterRoleBinding) + marks
+#                         VolumeSnapshotClasses for Velero (the label
+#                         velero.io/csi-volumesnapshot-class): snapshot
+#                         classes are cluster objects, so this part cannot
+#                         live in the namespaced cellar-admin.
+#
+# Bind cellar-viewer, cellar-operator and cellar-admin-cluster with a
+# ClusterRoleBinding; bind cellar-admin with a RoleBinding in the namespace
+# Velero runs in (velero by default), together with cellar-operator.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cellar-viewer
+  labels: {cellar.magesgate.com/role: viewer}
+rules:
+  - apiGroups: [velero.io]
+    resources:
+      - backups
+      - restores
+      - schedules
+      - backupstoragelocations
+      - volumesnapshotlocations
+      - deletebackuprequests
+      - serverstatusrequests
+      - podvolumebackups
+      - podvolumerestores
+      - backuprepositories
+      - datauploads
+      - datadownloads
+    verbs: [get, list, watch]
+  - apiGroups: ['']
+    resources: [namespaces, persistentvolumeclaims, persistentvolumes, pods, nodes, services, events, configmaps]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses, csidrivers]
+    verbs: [get, list, watch]
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshotclasses, volumesnapshots, volumesnapshotcontents]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines, virtualmachineinstances]
+    verbs: [get, list, watch]
+  - apiGroups: [cdi.kubevirt.io]
+    resources: [datavolumes]
+    verbs: [get, list, watch]
+  - apiGroups: [authorization.k8s.io]
+    resources: [selfsubjectaccessreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cellar-operator
+  labels: {cellar.magesgate.com/role: operator}
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels: {cellar.magesgate.com/role: viewer}
+    - matchLabels: {cellar.magesgate.com/part: operator}
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cellar-operator-rules
+  labels: {cellar.magesgate.com/part: operator}
+rules:
+  - apiGroups: [velero.io]
+    resources: [backups, restores, deletebackuprequests]
+    verbs: [create]
+  # Created by Cellar and read back by name: the presigned URL, the server's answer.
+  - apiGroups: [velero.io]
+    resources: [downloadrequests, serverstatusrequests]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cellar-admin
+  labels: {cellar.magesgate.com/role: admin}
+rules:
+  - apiGroups: [velero.io]
+    resources: [backupstoragelocations, volumesnapshotlocations, schedules]
+    verbs: [create, update, patch, delete]
+  # Repositories: maintenance settings, removing a broken repository record.
+  - apiGroups: [velero.io]
+    resources: [backuprepositories]
+    verbs: [update, patch, delete]
+  # Cancelling a transfer sets spec.cancel.
+  - apiGroups: [velero.io]
+    resources: [datauploads, datadownloads, podvolumebackups, podvolumerestores]
+    verbs: [patch]
+  - apiGroups: [velero.io]
+    resources: [restores]
+    verbs: [delete]
+  # Credentials of storage locations: written by Cellar, never read back.
+  - apiGroups: ['']
+    resources: [secrets]
+    verbs: [create, update, delete]
+  # The ConfigMaps Velero reads.
+  - apiGroups: ['']
+    resources: [configmaps]
+    verbs: [create, update, patch, delete]
+  # Restarting the node agents after their settings change.
+  - apiGroups: [apps]
+    resources: [daemonsets]
+    verbs: [patch]
+  # The Velero server's log, and its CLI (logs, results, contents) in its pod.
+  - apiGroups: ['']
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: ['']
+    resources: [pods/exec]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cellar-admin-cluster
+  labels: {cellar.magesgate.com/role: admin-cluster}
+rules:
+  # "Mark for Velero": the label velero.io/csi-volumesnapshot-class.
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshotclasses]
+    verbs: [patch]
+---
+# Example: backup administrators of the velero namespace.
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: RoleBinding
+# metadata: {name: cellar-admin, namespace: velero}
+# roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cellar-admin}
+# subjects: [{kind: Group, name: backup-admins, apiGroup: rbac.authorization.k8s.io}]

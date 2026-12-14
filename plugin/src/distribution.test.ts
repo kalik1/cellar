@@ -1,0 +1,146 @@
+import fs from 'fs';
+import yaml from 'js-yaml';
+import path from 'path';
+
+// Each GitHub Release carries cellar-cluster.yaml, distribution/rbac.yaml as
+// it is (.github/scripts/cluster-bundles.sh), which distributions install
+// with the plugin. It must apply on any cluster, whatever namespace Velero
+// runs in: cluster-wide roles only, no binding.
+
+interface Rule {
+  apiGroups: string[];
+  resources: string[];
+  verbs: string[];
+}
+
+interface K8sObject {
+  kind: string;
+  metadata: { name: string; namespace?: string; labels?: Record<string, string> };
+  rules?: Rule[];
+  aggregationRule?: { clusterRoleSelectors: { matchLabels: Record<string, string> }[] };
+}
+
+const root = path.resolve('..', 'distribution');
+const rbac = (yaml.loadAll(fs.readFileSync(path.join(root, 'rbac.yaml'), 'utf8')) as K8sObject[]).filter(Boolean);
+const roles = rbac.filter(o => o.kind === 'ClusterRole');
+const role = (name: string) => roles.find(r => r.metadata.name === name);
+
+/** The rules a role grants, its aggregated roles' included. */
+function rulesOf(name: string): Rule[] {
+  const r = role(name);
+  if (!r) return [];
+  const own = r.rules ?? [];
+  const agg = (r.aggregationRule?.clusterRoleSelectors ?? []).flatMap(sel =>
+    roles.filter(x => Object.entries(sel.matchLabels).every(([k, v]) => x.metadata.labels?.[k] === v)).flatMap(x => x.rules ?? [])
+  );
+  return [...own, ...agg];
+}
+
+/** The verbs a role grants on a resource of an API group (aggregation included). */
+const verbs = (name: string, group: string, resource: string) =>
+  [...new Set(rulesOf(name).filter(r => r.apiGroups.includes(group) && (r.resources.includes(resource) || r.resources.includes('*'))).flatMap(r => r.verbs))].sort();
+
+const READ = ['get', 'list', 'watch'];
+const ALL_ROLES = ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin', 'cellar-admin-cluster'];
+
+describe('cellar-cluster.yaml', () => {
+  it('holds the roles', () => {
+    expect(roles.map(o => o.metadata.name).sort()).toEqual([...ALL_ROLES].sort());
+  });
+
+  it('holds nothing namespaced and no binding', () => {
+    expect(rbac.filter(o => o.metadata.namespace || o.kind !== 'ClusterRole').map(o => `${o.kind}/${o.metadata.name}`)).toEqual([]);
+  });
+
+  it('uses no wildcards', () => {
+    for (const r of roles) for (const rule of r.rules ?? []) expect([...rule.apiGroups, ...rule.resources, ...rule.verbs], r.metadata.name).not.toContain('*');
+  });
+});
+
+describe('Secrets', () => {
+  it('no role reads a Secret: not get, list or watch', () => {
+    for (const name of ALL_ROLES) expect(verbs(name, '', 'secrets').filter(v => READ.includes(v)), name).toEqual([]);
+  });
+
+  it('no role patches a Secret (the answer would carry it): written blind with create and update', () => {
+    for (const name of ALL_ROLES) expect(verbs(name, '', 'secrets'), name).not.toContain('patch');
+    expect(verbs('cellar-admin', '', 'secrets')).toEqual(['create', 'delete', 'update']);
+  });
+
+  it('only cellar-admin, bound in Velero\'s namespace, writes Secrets', () => {
+    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-admin-cluster']) expect(verbs(name, '', 'secrets'), name).toEqual([]);
+  });
+});
+
+describe('cellar-viewer', () => {
+  it('reads every Velero kind Cellar lists', () => {
+    for (const k of ['backups', 'restores', 'schedules', 'backupstoragelocations', 'volumesnapshotlocations', 'deletebackuprequests', 'serverstatusrequests', 'podvolumebackups', 'podvolumerestores', 'backuprepositories', 'datauploads', 'datadownloads'])
+      expect(verbs('cellar-viewer', 'velero.io', k), k).toEqual(READ);
+  });
+
+  it('never reads DownloadRequests: their URL opens a backup, Secrets included', () => {
+    expect(verbs('cellar-viewer', 'velero.io', 'downloadrequests')).toEqual([]);
+  });
+
+  it('writes nothing but its own access reviews', () => {
+    for (const rule of role('cellar-viewer')?.rules ?? []) {
+      const writes = rule.verbs.filter(v => !READ.includes(v));
+      if (writes.length) expect(rule.resources).toEqual(['selfsubjectaccessreviews']);
+    }
+  });
+
+  it('cannot exec, read logs or patch snapshot classes', () => {
+    expect(verbs('cellar-viewer', '', 'pods/exec')).toEqual([]);
+    expect(verbs('cellar-viewer', '', 'pods/log')).toEqual([]);
+    expect(verbs('cellar-viewer', 'snapshot.storage.k8s.io', 'volumesnapshotclasses')).toEqual(READ);
+  });
+});
+
+describe('cellar-operator', () => {
+  it('reads what the viewer reads (aggregation)', () => {
+    expect(verbs('cellar-operator', 'velero.io', 'backups')).toEqual(expect.arrayContaining(READ));
+  });
+
+  it('creates Backups, Restores, DeleteBackupRequests, DownloadRequests and ServerStatusRequests', () => {
+    for (const k of ['backups', 'restores', 'deletebackuprequests', 'downloadrequests', 'serverstatusrequests']) expect(verbs('cellar-operator', 'velero.io', k), k).toContain('create');
+    expect(verbs('cellar-operator', 'velero.io', 'downloadrequests')).toEqual(['create', 'get']);
+  });
+
+  it('manages no location, schedule or ConfigMap, and cannot exec', () => {
+    for (const k of ['backupstoragelocations', 'volumesnapshotlocations', 'schedules']) expect(verbs('cellar-operator', 'velero.io', k).filter(v => !READ.includes(v)), k).toEqual([]);
+    expect(verbs('cellar-operator', '', 'configmaps').filter(v => !READ.includes(v))).toEqual([]);
+    expect(verbs('cellar-operator', '', 'pods/exec')).toEqual([]);
+  });
+});
+
+describe('cellar-admin and cellar-admin-cluster', () => {
+  it('cellar-admin manages locations, schedules and the ConfigMaps Velero reads', () => {
+    for (const k of ['backupstoragelocations', 'volumesnapshotlocations', 'schedules']) expect(verbs('cellar-admin', 'velero.io', k), k).toEqual(['create', 'delete', 'patch', 'update']);
+    expect(verbs('cellar-admin', '', 'configmaps')).toEqual(['create', 'delete', 'patch', 'update']);
+  });
+
+  it('exec in the Velero pod is only in the namespaced cellar-admin', () => {
+    expect(verbs('cellar-admin', '', 'pods/exec')).toEqual(['create', 'get']);
+    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, '', 'pods/exec'), name).toEqual([]);
+  });
+
+  it('cellar-admin holds no cluster-scoped resource (it is bound with a RoleBinding)', () => {
+    const clusterScoped = ['namespaces', 'nodes', 'persistentvolumes', 'storageclasses', 'csidrivers', 'volumesnapshotclasses', 'volumesnapshotcontents'];
+    for (const rule of role('cellar-admin')?.rules ?? []) expect(rule.resources.filter(r => clusterScoped.includes(r))).toEqual([]);
+  });
+
+  it('cellar-admin-cluster only patches VolumeSnapshotClasses (the Velero label)', () => {
+    expect(role('cellar-admin-cluster')?.rules).toEqual([{ apiGroups: ['snapshot.storage.k8s.io'], resources: ['volumesnapshotclasses'], verbs: ['patch'] }]);
+  });
+});
+
+describe('Headlamp values', () => {
+  it('pin the plugin image of this version', () => {
+    const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version.replace(/-.*/, '');
+    for (const f of ['headlamp-values.yaml', 'k4all-headlamp-overrides.yaml']) {
+      const text = fs.readFileSync(path.join(root, f), 'utf8');
+      expect(text, f).toContain(`ghcr.io/kalik1/cellar-headlamp-plugin:${version}`);
+      expect(text, f).toContain('/headlamp/plugins/cellar-headlamp-plugin');
+    }
+  });
+});
