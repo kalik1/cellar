@@ -19,7 +19,7 @@ import Box from '@mui/material/Box';
 import React from 'react';
 import { useNow } from '../../api/derived';
 import { readItems, useListState, useVelero } from '../../api/velero';
-import { dateTime, goDurationWords, ms, parseGoDuration, relative, spanShort } from '../../model/format';
+import { clip, dateTime, goDurationWords, ms, parseGoDuration, relative, spanShort } from '../../model/format';
 import { labelValue } from '../../model/names';
 import { repositoryPhase } from '../../model/phase';
 import { effectiveJobConfig, parseMaintenance, parseRepoSettings, repoKey } from '../../model/repoConfig';
@@ -86,7 +86,11 @@ function Repositories() {
       cell: r => (
         <Box sx={{ whiteSpace: 'normal' }}>
           <StateLabel tone={repositoryPhase(r).tone}>{repositoryPhase(r).word}</StateLabel>
-          {r.status?.phase === 'NotReady' && r.status?.message && <Box sx={{ fontSize: t.type.small, color: 'error.main', maxWidth: 360, overflowWrap: 'anywhere' }}>{r.status.message.slice(0, 200)}</Box>}
+          {r.status?.phase === 'NotReady' && r.status?.message && (
+            <Box title={r.status.message} sx={{ fontSize: t.type.small, color: 'error.main', maxWidth: 360, overflowWrap: 'anywhere' }}>
+              {clip(r.status.message, 200)}
+            </Box>
+          )}
         </Box>
       ),
     },

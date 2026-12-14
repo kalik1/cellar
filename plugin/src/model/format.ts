@@ -154,12 +154,18 @@ export function percent(done: number | null | undefined, total: number | null | 
   return Math.max(0, Math.min(100, (done / total) * 100));
 }
 
-/** The first letter in lower case, the rest as is ("Refused by Velero" → "refused by Velero"). */
 /** "succeeded" → "Succeeded": Velero's lower-case words as the screens write states. */
 export function upperFirst(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
+/** The first letter in lower case, the rest as is ("Refused by Velero" → "refused by Velero"). */
 export function lowerFirst(s: string): string {
   return s ? s[0].toLowerCase() + s.slice(1) : s;
+}
+
+/** A long message cut to `max` characters with "…" (the screens give the whole of it as a title). */
+export function clip(text: string | null | undefined, max: number): string {
+  const s = text ?? '';
+  return s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`;
 }

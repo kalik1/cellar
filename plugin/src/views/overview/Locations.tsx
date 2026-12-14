@@ -8,7 +8,7 @@ import Box from '@mui/material/Box';
 import React from 'react';
 import { usePlaces } from '../../api/derived';
 import { useVelero } from '../../api/velero';
-import { relative } from '../../model/format';
+import { clip, relative } from '../../model/format';
 import { locationPhase } from '../../model/phase';
 import { hrefFor, locationHref } from '../../shell/nav';
 import { LinkAction, Mono, Panel, RLink } from '../../ui/kit';
@@ -59,7 +59,11 @@ export function LocationsSummary({ now }: { now: number }) {
                 This cluster, then <Mono>{endpoint}</Mono>, bucket <Mono>{bucket || '—'}</Mono>
                 {validated ? `, checked ${relative(validated, now)}` : ''}
               </Box>
-              {p.tone === 'err' && l.status?.message && <Box sx={{ fontSize: t.type.small, color: 'error.main', overflowWrap: 'anywhere' }}>{l.status.message.slice(0, 220)}</Box>}
+              {p.tone === 'err' && l.status?.message && (
+                <Box title={l.status.message} sx={{ fontSize: t.type.small, color: 'error.main', overflowWrap: 'anywhere' }}>
+                  {clip(l.status.message, 220)}
+                </Box>
+              )}
               <PlaceLabel place={places.get(l.metadata.name)} withMeaning />
             </Box>
           );

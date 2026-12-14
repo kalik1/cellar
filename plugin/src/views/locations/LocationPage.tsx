@@ -17,7 +17,7 @@ import { saveFile } from '../../api/artifacts';
 import { useNow, usePlaces } from '../../api/derived';
 import { useVelero } from '../../api/velero';
 import { browserBlock } from '../../model/artifacts';
-import { dateTime, relative } from '../../model/format';
+import { clip, dateTime, relative } from '../../model/format';
 import { AWS_PROVIDERS, corsCommand, corsRule, dependents, locationProblems } from '../../model/locationSpec';
 import { isRestorable, locationPhase } from '../../model/phase';
 import { BackupStorageLocation } from '../../model/types';
@@ -57,7 +57,11 @@ function LocationBand({ l, now }: { l: BackupStorageLocation; now: number }) {
               {headline}
             </Typography>
           </Box>
-          {l.status?.phase === 'Unavailable' && l.status.message && <Box sx={{ mt: 1, fontSize: t.type.body, color: '#F3A6AD', maxWidth: '85ch', overflowWrap: 'anywhere' }}>{l.status.message.slice(0, 400)}</Box>}
+          {l.status?.phase === 'Unavailable' && l.status.message && (
+            <Box title={l.status.message} sx={{ mt: 1, fontSize: t.type.body, color: '#F3A6AD', maxWidth: '85ch', overflowWrap: 'anywhere' }}>
+              {clip(l.status.message, 400)}
+            </Box>
+          )}
           {l.spec?.accessMode === 'ReadOnly' && <Box sx={{ mt: 0.75, fontSize: t.type.body, color: t.vaultMuted }}>Read only: Velero restores from it and writes nothing there.</Box>}
         </Box>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>

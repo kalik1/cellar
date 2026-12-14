@@ -9,6 +9,7 @@ import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import React from 'react';
 import { useTasks } from '../api/tasks';
+import { clip } from '../model/format';
 import { Glyph } from '../ui/Mark';
 import { STATE } from '../ui/tokens';
 import { useTokens } from '../ui/useTokens';
@@ -50,7 +51,11 @@ export function ActivityStrip() {
             <Box sx={{ mt: 0.5 }}>{o.status === 'done' ? <Icon icon="mdi:check" width={16} color={STATE.ok} /> : <Glyph tone={tone} size={12} />}</Box>
             <Box sx={{ minWidth: 0 }}>
               <Box sx={{ fontSize: t.type.body, fontWeight: 600 }}>{o.title}</Box>
-              {o.message && <Box sx={{ fontSize: t.type.small, color: t.vaultMuted, overflowWrap: 'anywhere' }}>{o.message.slice(0, 240)}</Box>}
+              {o.message && (
+                <Box title={o.message} sx={{ fontSize: t.type.small, color: t.vaultMuted, overflowWrap: 'anywhere' }}>
+                  {clip(o.message, 240)}
+                </Box>
+              )}
             </Box>
           </ButtonBase>
         );

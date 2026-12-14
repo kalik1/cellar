@@ -13,7 +13,7 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { useVelero } from '../../api/velero';
 import { cleanForDiff } from '../../model/diff';
-import { bytes, dateTime, percent, relative, spanShort } from '../../model/format';
+import { bytes, clip, dateTime, percent, relative, spanShort } from '../../model/format';
 import { transferPhase } from '../../model/phase';
 import { Transfer, TRANSFER_WORDS, TransferKind, waitReason } from '../../model/transfers';
 import { backupHref, hrefFor, useNav } from '../../shell/nav';
@@ -70,7 +70,11 @@ export function TransferTable({ m }: { m: Movement }) {
           <Box sx={{ whiteSpace: 'normal', minWidth: 160 }}>
             <StateLabel tone={x.cancel && !x.final ? 'idle' : p.tone}>{x.cancel && !x.final ? 'Canceling' : p.word}</StateLabel>
             {why && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: 360 }}>{why.split('. ')[0].replace(/\.?$/, '.')}</Box>}
-            {x.phase === 'Failed' && x.message && <Box sx={{ fontSize: t.type.small, color: 'error.main', maxWidth: 360, overflowWrap: 'anywhere' }}>{x.message.slice(0, 240)}</Box>}
+            {x.phase === 'Failed' && x.message && (
+              <Box title={x.message} sx={{ fontSize: t.type.small, color: 'error.main', maxWidth: 360, overflowWrap: 'anywhere' }}>
+                {clip(x.message, 240)}
+              </Box>
+            )}
           </Box>
         );
       },

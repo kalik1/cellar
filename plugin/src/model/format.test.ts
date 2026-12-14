@@ -1,4 +1,4 @@
-import { bytes, count, goDurationWords, listWords, parseGoDuration, parseQuantity, percent, relative, spanShort, spanWords, toGoDuration } from './format';
+import { bytes, clip, count, goDurationWords, listWords, parseGoDuration, parseQuantity, percent, relative, spanShort, spanWords, toGoDuration } from './format';
 
 describe('format', () => {
   it('parses and writes Go durations', () => {
@@ -33,5 +33,17 @@ describe('format', () => {
     expect(listWords(['a', 'b', 'c'])).toBe('a, b and c');
     expect(percent(5, 10)).toBe(50);
     expect(percent(5, 0)).toBeNull();
+  });
+});
+
+describe('clip', () => {
+  it('cuts a long message with a mark, and leaves a short one as it is', () => {
+    expect(clip('short', 10)).toBe('short');
+    expect(clip('exactly10!', 10)).toBe('exactly10!');
+    const c = clip('dial tcp: lookup minio-gone.minio.svc on 10.96.0.10:53: no such host', 30);
+    expect(c.length).toBeLessThanOrEqual(30);
+    expect(c.endsWith('…')).toBe(true);
+    expect(c).toBe('dial tcp: lookup minio-gone.m…');
+    expect(clip(undefined, 10)).toBe('');
   });
 });
