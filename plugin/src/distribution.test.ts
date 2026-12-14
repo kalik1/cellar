@@ -44,7 +44,7 @@ const verbs = (name: string, group: string, resource: string) =>
   [...new Set(rulesOf(name).filter(r => r.apiGroups.includes(group) && (r.resources.includes(resource) || r.resources.includes('*'))).flatMap(r => r.verbs))].sort();
 
 const READ = ['get', 'list', 'watch'];
-const ALL_ROLES = ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin', 'cellar-admin-cluster'];
+const ALL_ROLES = ['cellar-viewer', 'cellar-viewer-velero-ns', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin', 'cellar-admin-cluster'];
 
 describe('cellar-cluster.yaml', () => {
   it('holds the roles', () => {
@@ -73,7 +73,26 @@ describe('Secrets', () => {
   });
 
   it('cellar-viewer, cellar-operator and cellar-admin-cluster touch no Secret: only cellar-admin, bound in Velero\'s namespace', () => {
-    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, '', 'secrets'), name).toEqual([]);
+    for (const name of ['cellar-viewer', 'cellar-viewer-velero-ns', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, '', 'secrets'), name).toEqual([]);
+  });
+});
+
+describe('ConfigMaps: read in Velero\'s namespace only (the RoleBinding of cellar-viewer-velero-ns, or cellar-admin)', () => {
+  it('no cluster-wide role reads ConfigMaps', () => {
+    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, '', 'configmaps'), name).toEqual([]);
+  });
+
+  it('cellar-viewer-velero-ns reads ConfigMaps and nothing else', () => {
+    expect(role('cellar-viewer-velero-ns')?.rules).toEqual([{ apiGroups: [''], resources: ['configmaps'], verbs: READ }]);
+  });
+
+  it('cellar-operator does not aggregate it (it is bound in one namespace, cellar-operator cluster-wide)', () => {
+    const labels = role('cellar-viewer-velero-ns')?.metadata.labels ?? {};
+    for (const sel of role('cellar-operator')?.aggregationRule?.clusterRoleSelectors ?? []) expect(Object.entries(sel.matchLabels).every(([k, v]) => labels[k] === v)).toBe(false);
+  });
+
+  it('cellar-admin reads the ConfigMaps it writes', () => {
+    expect(verbs('cellar-admin', '', 'configmaps')).toEqual(['create', 'delete', 'get', 'list', 'patch', 'update', 'watch']);
   });
 });
 
@@ -128,7 +147,7 @@ describe('cellar-operator', () => {
 
   it('manages no location, schedule or ConfigMap, and cannot exec', () => {
     for (const k of ['backupstoragelocations', 'volumesnapshotlocations', 'schedules']) expect(verbs('cellar-operator', 'velero.io', k).filter(v => !READ.includes(v)), k).toEqual([]);
-    expect(verbs('cellar-operator', '', 'configmaps').filter(v => !READ.includes(v))).toEqual([]);
+    expect(verbs('cellar-operator', '', 'configmaps')).toEqual([]);
     expect(verbs('cellar-operator', '', 'pods/exec')).toEqual([]);
   });
 });
@@ -152,7 +171,7 @@ describe('cellar-admin and cellar-admin-cluster', () => {
 
   it('cellar-admin manages locations, schedules and the ConfigMaps Velero reads', () => {
     for (const k of ['backupstoragelocations', 'volumesnapshotlocations', 'schedules']) expect(verbs('cellar-admin', 'velero.io', k), k).toEqual(['create', 'delete', 'patch', 'update']);
-    expect(verbs('cellar-admin', '', 'configmaps')).toEqual(['create', 'delete', 'patch', 'update']);
+    expect(verbs('cellar-admin', '', 'configmaps').filter(x => !READ.includes(x))).toEqual(['create', 'delete', 'patch', 'update']);
   });
 
   it('exec in the Velero pod is only in the namespaced cellar-admin', () => {

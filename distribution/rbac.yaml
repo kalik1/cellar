@@ -19,12 +19,18 @@
 #                         Velero Deployment and node agents, repository
 #                         maintenance Jobs, Services and
 #                         Ingresses (to tell whether a storage location is
-#                         inside this cluster), ConfigMaps (the policies and
-#                         settings Velero reads), virtual machines, and
+#                         inside this cluster), virtual machines, and
 #                         whether the hooks admission policy below is
 #                         installed. Never Secrets, never DownloadRequests
 #                         (their status holds a presigned URL to a backup's
 #                         files).
+#   cellar-viewer-velero-ns
+#                         (bind with a RoleBinding in Velero's namespace,
+#                         for viewers and operators) the ConfigMaps Velero
+#                         reads there (volume policies, resource modifiers,
+#                         node agent and repository settings). Cellar reads
+#                         ConfigMaps in that namespace only, so this right
+#                         is not cluster-wide. cellar-admin has it itself.
 #   cellar-operator       + a backup operator: creates Backups ("back up
 #                         now", from a schedule too) and ServerStatusRequests
 #                         (the server's version and plugins). Nothing that
@@ -39,7 +45,8 @@
 #                         replaced by a merge patch: its other keys stay;
 #                         never read back, never a PUT), Schedules, the
 #                         ConfigMaps Velero reads (volume policies, resource
-#                         modifiers, node agent and repository settings),
+#                         modifiers, node agent and repository settings:
+#                         read and written),
 #                         repositories, cancelling transfers, restarting node
 #                         agents, deleting restore records, the server's
 #                         log. This is a cluster administrator's role.
@@ -80,8 +87,10 @@
 #
 # Bind cellar-viewer, cellar-operator and cellar-admin-cluster with a
 # ClusterRoleBinding; bind cellar-admin with a RoleBinding in the namespace
-# Velero runs in (velero by default), together with cellar-operator. Never
-# bind cellar-admin cluster-wide: it would read every Secret of the cluster.
+# Velero runs in (velero by default), together with cellar-operator; bind
+# cellar-viewer-velero-ns with a RoleBinding in that namespace too, for
+# viewers and operators (examples at the end of this file). Never bind
+# cellar-admin cluster-wide: it would read every Secret of the cluster.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -103,8 +112,9 @@ rules:
       - datauploads
       - datadownloads
     verbs: [get, list, watch]
+  # ConfigMaps: in Velero's namespace only (cellar-viewer-velero-ns below).
   - apiGroups: ['']
-    resources: [namespaces, persistentvolumeclaims, persistentvolumes, pods, nodes, services, events, configmaps]
+    resources: [namespaces, persistentvolumeclaims, persistentvolumes, pods, nodes, services, events]
     verbs: [get, list, watch]
   - apiGroups: [apps]
     resources: [deployments, daemonsets]
@@ -136,6 +146,19 @@ rules:
     resources: [validatingadmissionpolicies]
     resourceNames: [cellar-backup-hooks]
     verbs: [get]
+---
+# The viewer's reads that live in Velero's namespace only: bind it with a
+# RoleBinding there. Its label is not one cellar-operator aggregates.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cellar-viewer-velero-ns
+  labels: {cellar.magesgate.com/role: viewer-velero-ns}
+rules:
+  # The ConfigMaps Velero reads: volume policies, resource modifiers, node agent and repository settings.
+  - apiGroups: ['']
+    resources: [configmaps]
+    verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -209,10 +232,10 @@ rules:
   - apiGroups: [objectbucket.io]
     resources: [objectbucketclaims]
     verbs: [create, get, list, watch, delete]
-  # The ConfigMaps Velero reads.
+  # The ConfigMaps Velero reads: read and written (in Velero's namespace, as the whole role).
   - apiGroups: ['']
     resources: [configmaps]
-    verbs: [create, update, patch, delete]
+    verbs: [get, list, watch, create, update, patch, delete]
   # Restarting the node agents after their settings change.
   - apiGroups: [apps]
     resources: [daemonsets]
@@ -291,9 +314,17 @@ spec:
   policyName: cellar-backup-hooks
   validationActions: [Deny]
 ---
-# Example: backup administrators of the velero namespace.
+# Examples, for Velero in the namespace velero:
+# backup administrators (with a ClusterRoleBinding of cellar-operator),
 # apiVersion: rbac.authorization.k8s.io/v1
 # kind: RoleBinding
 # metadata: {name: cellar-admin, namespace: velero}
 # roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cellar-admin}
 # subjects: [{kind: Group, name: backup-admins, apiGroup: rbac.authorization.k8s.io}]
+# ---
+# viewers and operators (with a ClusterRoleBinding of cellar-viewer or cellar-operator):
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: RoleBinding
+# metadata: {name: cellar-viewer-velero-ns, namespace: velero}
+# roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cellar-viewer-velero-ns}
+# subjects: [{kind: Group, name: backup-viewers, apiGroup: rbac.authorization.k8s.io}, {kind: Group, name: backup-operators, apiGroup: rbac.authorization.k8s.io}]

@@ -37,7 +37,7 @@ the Velero feature.
 
 ## Access
 
-`distribution/rbac.yaml` has four roles. Two Velero rights are
+`distribution/rbac.yaml` has five roles. Two Velero rights are
 cluster-admin-equivalent, and the roles are cut around them
 ([ADR-0002](https://github.com/kalik1/cellar/blob/main/docs/adr/0002-roles-cut-around-cluster-admin-rights.md)): a
 DownloadRequest can fetch a backup's whole contents, every backed-up Secret
@@ -46,7 +46,8 @@ any object anywhere.
 
 | Role | Gives |
 |---|---|
-| `cellar-viewer` | Every Velero object (but DownloadRequests) and what Cellar draws around them: namespaces, volumes, StorageClasses, snapshot classes, CSI drivers, nodes, the Velero Deployment and node agents, repository maintenance Jobs, Services and Ingresses, ConfigMaps, virtual machines, and whether the hooks policy is installed. Never a Secret |
+| `cellar-viewer` | Every Velero object (but DownloadRequests) and what Cellar draws around them: namespaces, volumes, StorageClasses, snapshot classes, CSI drivers, nodes, the Velero Deployment and node agents, repository maintenance Jobs, Services and Ingresses, virtual machines, and whether the hooks policy is installed. Never a Secret |
+| `cellar-viewer-velero-ns` | (bind with a RoleBinding in Velero's namespace, for viewers and operators) the ConfigMaps Velero reads there: volume policies, resource modifiers, node agent and repository settings. Cellar reads ConfigMaps in that namespace only |
 | `cellar-operator` | + backs up: creates Backups ("back up now", from a schedule too) and ServerStatusRequests; without hooks (below) |
 | `cellar-admin` | (bind with a RoleBinding in Velero's namespace, with cellar-operator; never cluster-wide) + restores, reads logs, results and contents (DownloadRequests, and the Velero CLI in the server pod through exec), deletes backups, manages storage locations and their credentials (written, never shown: an existing Secret only has the typed key replaced, by a merge patch), schedules, the ConfigMaps Velero reads, repositories, transfers and node agents, and sets hooks. In that namespace it also gets a Secret by name (a Ceph bucket claim's keys, copied into Velero's credentials, never shown), makes Ceph bucket claims, and deletes Backup records (forgetting a deleted location's backups: their data stays in the bucket). A cluster administrator's role |
 | `cellar-admin-cluster` | (bind cluster-wide) + marks VolumeSnapshotClasses for Velero |
@@ -124,7 +125,12 @@ Helm replaces lists instead of merging them: if your values already have
 ```bash
 kubectl apply -f distribution/rbac.yaml
 # then bind cellar-viewer, cellar-operator, cellar-admin-cluster with
-# ClusterRoleBindings, and cellar-admin with a RoleBinding in Velero's namespace
+# ClusterRoleBindings, and, in Velero's namespace, cellar-admin (admins) and
+# cellar-viewer-velero-ns (viewers and operators) with RoleBindings:
+kubectl -n velero create rolebinding cellar-viewer-velero-ns \
+  --clusterrole=cellar-viewer-velero-ns --group=backup-viewers --group=backup-operators
+kubectl -n velero create rolebinding cellar-admin \
+  --clusterrole=cellar-admin --group=backup-admins
 ```
 
 Each GitHub Release also carries these roles as `cellar-cluster.yaml`.

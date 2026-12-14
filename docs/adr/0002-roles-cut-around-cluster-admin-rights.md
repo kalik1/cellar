@@ -52,6 +52,16 @@ Helm chart made with the keys of two locations keeps both, and the next
 of a patch carries the whole Secret, which cellar-admin may already get
 by name in that namespace; Cellar drops it unread.
 
+`cellar-viewer` reads ConfigMaps in Velero's namespace only (review
+finding, 2026-12-14): Cellar reads none elsewhere, and a ConfigMap of
+another namespace may hold what its team keeps out of a Secret. That read
+is the ClusterRole `cellar-viewer-velero-ns`, bound with a RoleBinding in
+Velero's namespace for viewers and operators, as cellar-admin is; its
+label is not one cellar-operator aggregates. cellar-admin reads the
+ConfigMaps it writes there itself. One consequence: the restore wizard's
+check for objects that exist where they would go says "Not checked" for
+ConfigMaps of the target namespaces.
+
 `cellar-viewer` and `cellar-operator` still touch no Secret.
 `cellar-viewer` may get one admission policy by name, Cellar's own
 (below), to say whether Kubernetes refuses hooks or only the role does.

@@ -265,6 +265,8 @@ plugin/
   deleted location's backups, as `velero backup-location delete` does:
   the data stays in the bucket). Hooks are cellar-admin through an
   admission policy; the UI says "Kubernetes refuses" only when it sees it.
+  ConfigMaps are read in Velero's namespace only: viewers and operators
+  through a RoleBinding of `cellar-viewer-velero-ns` there.
 - One look across the screens (critique pass, 2026-12-14): panels have no
   title icon (the band is the loud element); a disabled control's reason
   comes from `ui/reasons.ts` when two screens share the action, and reads
