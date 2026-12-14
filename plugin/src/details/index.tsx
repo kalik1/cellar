@@ -63,16 +63,20 @@ function BackupsSection({ obj }: { obj: Obj }) {
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
         <Box>
           <Box component="span" sx={{ color: t.muted }}>Protected by: </Box>
-          {p.schedules.length ? (
+          {p.schedules.some(x => !x.paused) ? (
             p.schedules.map((x, i) => (
               <React.Fragment key={x.s.metadata.name}>
                 {i > 0 && ', '}
                 <RLink to={hrefFor('schedules', x.s.metadata.name)}>{x.s.metadata.name}</RLink> ({templateMethod(x.s).toLowerCase()}
-                {x.part ? ', part of the namespace' : ''})
+                {x.part ? ', part of the namespace' : ''}
+                {x.paused ? ', paused' : ''})
               </React.Fragment>
             ))
           ) : (
-            <StateLabel tone="warn">no schedule backs up {what}</StateLabel>
+            <StateLabel tone="warn">
+              no schedule backs up {what}
+              {p.schedules.length ? ` (${p.schedules.map(x => x.s.metadata.name).join(', ')} paused)` : ''}
+            </StateLabel>
           )}
         </Box>
         <Box>

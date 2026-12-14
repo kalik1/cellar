@@ -36,6 +36,8 @@ describe('node agent ConfigMap (pkg/nodeagent GetConfigs at v1.19.0)', () => {
     expect(parseNodeAgentConfig(cm({ a: '{"privilegedFsBackup":"true"}' })).problems).toEqual(['privilegedFsBackup: must be true or false']);
     expect(parseNodeAgentConfig(cm({ a: '{"backupPVC":{"x":{"readOnly":1}}}' })).problems).toEqual(['backupPVC.x.readOnly: must be true or false']);
     expect(parseNodeAgentConfig(cm({ a: '{"podResources":{"cpuRequest":"lots"}}' })).problems[0]).toMatch(/not a quantity/);
+    // Go matches keys case-insensitively: a wrong type under another case stops the node agent too.
+    expect(parseNodeAgentConfig(cm({ a: '{"PrivilegedFsBackup":"yes"}' })).problems).toEqual(['PrivilegedFsBackup: must be true or false']);
   });
 
   it('notes what Velero ignores or replaces', () => {
@@ -68,6 +70,7 @@ describe('node agent ConfigMap (pkg/nodeagent GetConfigs at v1.19.0)', () => {
 
   it('writes JSON in Velero order without empty values', () => {
     expect(nodeAgentJson({ privilegedFsBackup: true, loadConcurrency: { globalConfig: 2 }, podLabels: {} })).toBe('{\n  "loadConcurrency": {\n    "globalConfig": 2\n  },\n  "privilegedFsBackup": true\n}');
+    expect(JSON.parse(nodeAgentJson({ backupPVC: { fast: {} }, podResources: { cpuRequest: undefined } }))).toEqual({ backupPVC: { fast: {} } });
   });
 });
 

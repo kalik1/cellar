@@ -71,7 +71,8 @@ describe('virtual machines', () => {
 
   it('back up this VM: a namespace backup with a policy naming the VM (Velero 1.19 namespacedFilterPolicies)', () => {
     const cm = vmPolicyConfigMap(vm('db'), 'velero');
-    expect(cm.metadata).toMatchObject({ name: 'cellar-vm-vms-db', namespace: 'velero' });
+    expect(cm.metadata).toMatchObject({ name: 'cellar-vm.vms.db', namespace: 'velero' });
+    expect(vmPolicyConfigMap({ ...vm('b-c'), metadata: { name: 'c', namespace: 'a-b' } }, 'velero').metadata.name).not.toBe(vmPolicyConfigMap({ ...vm('x'), metadata: { name: 'b-c', namespace: 'a' } }, 'velero').metadata.name);
     const parsed = parsePolicies(cm);
     expect(parsed.problems).toEqual([]);
     expect(yaml.load(cm.data['policies.yaml'])).toEqual({
@@ -81,7 +82,7 @@ describe('virtual machines', () => {
     const b = vmBackup(vm('db'), { name: 'db-1', veleroNs: 'velero', volumes: { snapshotVolumes: true, snapshotMoveData: true, defaultVolumesToFsBackup: false }, storageLocation: 'default', ttl: '720h0m0s' });
     expect(b.spec).toEqual({
       includedNamespaces: ['vms'],
-      resourcePolicy: { kind: 'configmap', name: 'cellar-vm-vms-db' },
+      resourcePolicy: { kind: 'configmap', name: 'cellar-vm.vms.db' },
       snapshotVolumes: true,
       snapshotMoveData: true,
       defaultVolumesToFsBackup: false,

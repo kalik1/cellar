@@ -19,7 +19,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import React from 'react';
-import { VeleroData } from '../../api/velero';
+import { useVelero, VeleroData } from '../../api/velero';
 import { KEEP_CHOICES } from '../../model/backupSpec';
 import { relative, spanWords, toGoDuration } from '../../model/format';
 import { suggestName } from '../../model/names';
@@ -34,7 +34,7 @@ import { openDialog } from '../../ui/dialogs';
 import { RadioRows, SelectInput, TextInput } from '../../ui/form';
 import { LinkAction, Mono, Notice } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
-import { noteWrite } from '../server/fresh';
+import { noteWrite, useFresh } from '../server/fresh';
 
 /* ------------------------------------------------------------- back up */
 
@@ -42,24 +42,32 @@ export function backUpVm(v: VeleroData, vm: Obj): void {
   openDialog(close => <BackUpDialog v={v} vm={vm} close={close} />);
 }
 
-function BackUpDialog({ v, vm, close }: { v: VeleroData; vm: Obj; close: () => void }) {
+function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close: () => void }) {
   const t = useTokens();
+  // The dialog lives in the shell's dialog host: read the lists live, not as they were when it opened.
+  const live = useVelero();
+  const v = live ?? opened;
+  const cms = useFresh('ConfigMap', v.configMaps) ?? [];
   const agents = v.nodeAgents.present && v.nodeAgents.ready > 0;
   const [method, setMethod] = React.useState<Method>(agents ? 'snapshot-and-copy' : 'snapshot');
   const [location, setLocation] = React.useState<string | undefined>(v.defaultLocation?.metadata.name ?? v.locations.items[0]?.metadata.name);
   const [ttl, setTtl] = React.useState(v.server.defaults.backupTTLms);
   const ns = vm.metadata.namespace ?? '';
   const policyName = vmPolicyName(ns, vm.metadata.name);
-  const hasPolicy = v.configMaps.items.some(c => c.metadata.name === policyName);
+  const want = vmPolicyConfigMap(vm, v.ns);
+  const existing = cms.find(c => c.metadata.name === policyName) ?? null;
+  // A ConfigMap of that name that says something else is replaced: a wrong policy would back up the whole namespace.
+  const hasPolicy = !!existing && JSON.stringify(existing.data ?? {}) === JSON.stringify(want.data);
   const go = async () => {
     close();
     if (!hasPolicy) {
-      const cm = vmPolicyConfigMap(vm, v.ns);
+      const cm = existing ? { ...existing, apiVersion: 'v1', kind: 'ConfigMap', data: want.data, metadata: { ...existing.metadata, labels: { ...(existing.metadata.labels ?? {}), ...(want.metadata.labels ?? {}) } } } : want;
       const ok = await previewChange({
-        title: `Create the policy that picks the VM ${vm.metadata.name}`,
-        op: 'create',
+        title: `${existing ? 'Fix' : 'Create'} the policy that picks the VM ${vm.metadata.name}`,
+        op: existing ? 'update' : 'create',
+        before: existing ? { ...existing, apiVersion: 'v1', kind: 'ConfigMap' } : undefined,
         after: cm,
-        action: 'Create policy',
+        action: existing ? 'Fix policy' : 'Create policy',
         consequences: [
           `A resource policy in ${v.ns}: in the namespace ${ns}, a backup naming it starts from the VirtualMachine ${vm.metadata.name} only; the KubeVirt plugin adds what the VM needs.`,
           'Made once per VM, reused by its later backups. Next: the backup itself.',

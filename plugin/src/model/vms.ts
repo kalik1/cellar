@@ -163,10 +163,12 @@ export function vmRackRows(rows: VmRow[], opts: { from: number; to: number; now:
 
 /* ------------------------------------------------------- back up this VM */
 
-/** The name of a VM's policy ConfigMap (in Velero's namespace), at most 63 characters. */
+/**
+ * The name of a VM's policy ConfigMap (in Velero's namespace): dots between
+ * the parts, so two VMs never share one (a namespace name has no dot).
+ */
 export function vmPolicyName(ns: string, vm: string): string {
-  const full = `cellar-vm-${ns}-${vm}`;
-  return full.length <= 63 ? full : labelValue(full);
+  return `cellar-vm.${ns}.${vm}`.slice(0, 253);
 }
 
 /** The resource policy that picks one VM of its namespace (Velero 1.19 namespacedFilterPolicies). */

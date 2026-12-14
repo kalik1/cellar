@@ -163,7 +163,8 @@ export function shapeProblems(v: unknown, shape: Shape, at: string, unknown: str
   if (!isMap(v)) return bad('a map');
   const out: string[] = [];
   for (const [k, x] of Object.entries(v)) {
-    const s = shape.obj[k];
+    // Go's encoding/json matches keys case-insensitively: "PrivilegedFsBackup" is read too.
+    const s = shape.obj[k] ?? shape.obj[Object.keys(shape.obj).find(name => name.toLowerCase() === k.toLowerCase()) ?? ''];
     if (!s) unknown.push(at ? `${at}.${k}` : k);
     else out.push(...shapeProblems(x, s, at ? `${at}.${k}` : k, unknown));
   }
@@ -226,7 +227,8 @@ export function nodeAgentJson(c: NodeAgentConfig): string {
   const order = [...NODE_AGENT_KEYS, ...Object.keys(c).filter(k => !(NODE_AGENT_KEYS as readonly string[]).includes(k))];
   for (const k of order) {
     const v = (c as Record<string, unknown>)[k];
-    if (isEmpty(v)) continue;
+    // Dropped only when nothing is set: a map with an entry (backupPVC of a class, even {}) stays.
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length) || (isMap(v) && !Object.values(v).some(x => x !== undefined))) continue;
     out[k] = v;
   }
   return JSON.stringify(out, null, 2);

@@ -11,7 +11,7 @@ import { Backup, Obj, Schedule } from '../model/types';
 import { vmCoverage } from '../model/vms';
 
 /** What protects an object: schedules and backups that cover it (namespace, or the VM itself). */
-export function protectionOf(obj: Obj, backups: Backup[], schedules: Schedule[]): { schedules: { s: Schedule; part: boolean }[]; last?: Backup; ns: string } {
+export function protectionOf(obj: Obj, backups: Backup[], schedules: Schedule[]): { schedules: { s: Schedule; part: boolean; paused: boolean }[]; last?: Backup; ns: string } {
   const ns = obj.kind === 'Namespace' ? obj.metadata.name : obj.metadata.namespace ?? '';
   const nsObj = obj.kind === 'Namespace' ? obj : null;
   const covers = (spec: Backup['spec'], labels?: Record<string, string>): 'all' | 'part' | null => {
@@ -23,10 +23,9 @@ export function protectionOf(obj: Obj, backups: Backup[], schedules: Schedule[])
     return c === 'none' ? null : c;
   };
   const scheds = schedules
-    .filter(s => !s.spec?.paused)
     .map(s => ({ s, c: covers(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels) }))
     .filter(x => x.c)
-    .map(x => ({ s: x.s, part: x.c === 'part' }));
+    .map(x => ({ s: x.s, part: x.c === 'part', paused: !!x.s.spec?.paused }));
   // A backup made before the object existed cannot hold it.
   const born = Date.parse(obj.metadata.creationTimestamp ?? '') || 0;
   const last = backups

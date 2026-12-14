@@ -12,14 +12,17 @@ describe('protectionOf (details sections)', () => {
 
   it('a namespace: unpaused schedules, the newest whole recovery point', () => {
     const p = protectionOf(ns('shop'), backups, schedules);
-    expect(p.schedules.map(x => x.s.metadata.name)).toEqual(['nightly']);
+    expect(p.schedules.map(x => [x.s.metadata.name, x.paused])).toEqual([
+      ['nightly', false],
+      ['paused', true],
+    ]);
     expect(p.last?.metadata.name).toBe('shop-1');
   });
 
   it('a PVC: its namespace', () => {
     const p = protectionOf(obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'wiki' } }), backups, schedules);
     expect(p.ns).toBe('wiki');
-    expect(p.schedules).toEqual([]);
+    expect(p.schedules.map(x => x.s.metadata.name)).toEqual(['paused']);
     expect(p.last?.metadata.name).toBe('all');
   });
 

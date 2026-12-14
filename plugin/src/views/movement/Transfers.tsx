@@ -57,6 +57,7 @@ export function TransferTable({ m }: { m: Movement }) {
         </Box>
       ),
       width: 340,
+      minWidth: 0,
     },
     {
       id: 'state',
@@ -75,10 +76,11 @@ export function TransferTable({ m }: { m: Movement }) {
       },
       width: 380,
     },
-    { id: 'owner', header: 'For', sort: x => x.owner ?? '', cell: ownerLink },
+    { id: 'owner', header: 'For', sort: x => x.owner ?? '', cell: ownerLink, minWidth: 700 },
     {
       id: 'bytes',
       header: 'Copied',
+      minWidth: 560,
       sort: x => x.bytesDone ?? 0,
       cell: x => {
         const pct = x.phase === 'Completed' ? 100 : percent(x.bytesDone, x.totalBytes);

@@ -89,12 +89,13 @@ export function PolicyEditor({ name: routeName }: { name: string }) {
       const [key, text] = Object.entries((live.data ?? {}) as Record<string, string>)[0] ?? ['policies.yaml', policiesYaml({ version: POLICY_VERSION, volumePolicies: [] })];
       return { name: live.metadata.name, key, text };
     }
+    // A new ConfigMap starts with an example policy; the missing global one starts empty (every backup reads it).
     return {
       name: isNew ? 'cellar-volume-policies' : routeName,
       key: 'policies.yaml',
-      text: policiesYaml({ version: POLICY_VERSION, volumePolicies: [{ conditions: { capacity: '0,1Gi' }, action: { type: 'fs-backup' } }] }),
+      text: policiesYaml({ version: POLICY_VERSION, volumePolicies: isGlobal ? [] : [{ conditions: { capacity: '0,1Gi' }, action: { type: 'fs-backup' } }] }),
     };
-  }, [live, isNew, routeName]);
+  }, [live, isNew, routeName, isGlobal]);
   const [draft, setDraft] = React.useState<Draft | null>(null);
   React.useEffect(() => {
     if (!draft && (isNew || cms)) setDraft(initial());
