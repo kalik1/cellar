@@ -1,0 +1,80 @@
+/*
+ * What a backup (or a schedule's template) covers, by namespace: whole
+ * namespaces, part of them (a label selector or resource filters pick
+ * objects), or not at all. Velero 1.18+ takes wildcards in namespace
+ * lists ("app-*"); a namespace labelled velero.io/exclude-from-backup=true
+ * is never backed up.
+ */
+
+import { BackupSpec, LABELS, Obj } from './types';
+
+export type Coverage = 'all' | 'part' | 'none';
+
+/** A Velero namespace pattern ("*", "app-*", "db-?", "[ab]*") as a RegExp. */
+export function globRegExp(pattern: string): RegExp {
+  let re = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '*') re += '.*';
+    else if (ch === '?') re += '.';
+    else if (ch === '[') {
+      const end = pattern.indexOf(']', i + 1);
+      if (end > i) {
+        re += `[${pattern.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`;
+        i = end;
+      } else re += '\\[';
+    } else re += ch.replace(/[.+^${}()|\\/]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+
+export const matchesAny = (name: string, patterns: string[] | undefined) => (patterns ?? []).some(p => globRegExp(p).test(name));
+
+/** The spec picks objects inside namespaces (labels, resource filters), so a namespace is only partly saved. */
+export function picksObjects(spec: BackupSpec | undefined): boolean {
+  if (!spec) return false;
+  const sel = spec.labelSelector;
+  const hasSel = !!sel && (Object.keys(sel.matchLabels ?? {}).length > 0 || (sel.matchExpressions ?? []).length > 0);
+  const hasOr = (spec.orLabelSelectors ?? []).length > 0;
+  const nonStar = (l?: string[]) => (l ?? []).length > 0 && !(l ?? []).includes('*');
+  const nsRes = nonStar(spec.includedResources) || nonStar(spec.includedNamespaceScopedResources);
+  const excl = (spec.excludedResources ?? []).length > 0 || (spec.excludedNamespaceScopedResources ?? []).length > 0;
+  return hasSel || hasOr || nsRes || excl;
+}
+
+/** How much of namespace `ns` the spec saves. `namespace` (the object) for its exclude label. */
+export function coverage(spec: BackupSpec | undefined, ns: string, namespace?: Obj | null): Coverage {
+  if (!spec) return 'none';
+  if (namespace?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true') return 'none';
+  const inc = spec.includedNamespaces ?? [];
+  const included = inc.length === 0 || matchesAny(ns, inc);
+  if (!included || matchesAny(ns, spec.excludedNamespaces)) return 'none';
+  return picksObjects(spec) ? 'part' : 'all';
+}
+
+/** The whole cluster: every namespace, nothing picked out. */
+export function isWholeCluster(spec: BackupSpec | undefined): boolean {
+  const inc = spec?.includedNamespaces ?? [];
+  return (inc.length === 0 || inc.includes('*')) && (spec?.excludedNamespaces ?? []).length === 0 && !picksObjects(spec);
+}
+
+/** The namespaces of `names` the spec covers (all or part). */
+export function coveredNamespaces(spec: BackupSpec | undefined, names: string[], objs?: Map<string, Obj>): string[] {
+  return names.filter(n => coverage(spec, n, objs?.get(n)) !== 'none');
+}
+
+/** What the spec covers, in words: "the whole cluster", "namespaces shop, wiki", "objects labelled app=db in shop". */
+export function scopeWords(spec: BackupSpec | undefined): string {
+  if (!spec) return 'nothing';
+  const inc = spec.includedNamespaces ?? [];
+  const all = inc.length === 0 || inc.includes('*');
+  const exc = spec.excludedNamespaces ?? [];
+  const where = all ? (exc.length ? `every namespace but ${exc.join(', ')}` : 'every namespace') : `${inc.length === 1 ? 'namespace' : 'namespaces'} ${inc.join(', ')}`;
+  const sel = spec.labelSelector?.matchLabels;
+  const labels = sel && Object.keys(sel).length ? Object.entries(sel).map(([k, v]) => `${k}=${v}`).join(', ') : '';
+  const or = (spec.orLabelSelectors ?? []).map(s => Object.entries(s.matchLabels ?? {}).map(([k, v]) => `${k}=${v}`).join(', ')).filter(Boolean);
+  if (labels) return `objects labelled ${labels} in ${where}`;
+  if (or.length) return `objects labelled ${or.join(' or ')} in ${where}`;
+  if (all && !exc.length && !picksObjects(spec)) return 'the whole cluster';
+  return picksObjects(spec) ? `some objects of ${where}` : where;
+}

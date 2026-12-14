@@ -1,0 +1,87 @@
+import { backupDurability, hostOf, locationPlace, volumeCounts } from './durability';
+import { backup, location, obj } from './testing';
+
+const net = {
+  services: [obj('Service', 'minio', { metadata: { name: 'minio', namespace: 'minio' }, spec: { clusterIP: '10.96.4.7' } })],
+  ingresses: [obj('Ingress', 's3-store', { metadata: { name: 's3-store', namespace: 'rook-ceph' }, spec: { rules: [{ host: 's3.192-168-1-10.nip.io' }, { host: '*.lab.example' }] } })],
+  nodes: [obj('Node', 'node1', { status: { addresses: [{ type: 'InternalIP', address: '192.168.1.10' }] } })],
+};
+
+describe('locationPlace', () => {
+  const where = (s3Url?: string, provider = 'aws') => locationPlace(location('x', { s3Url, provider }), net, 'velero').where;
+
+  it('a Service name or address of this cluster is inside', () => {
+    expect(where('http://minio.minio.svc:9000')).toBe('inside');
+    expect(where('http://minio.minio.svc.cluster.local:9000')).toBe('inside');
+    expect(where('http://minio.minio:9000')).toBe('inside');
+    expect(where('http://minio:9000')).toBe('inside');
+    expect(where('http://10.96.4.7:9000')).toBe('inside');
+    expect(locationPlace(location('x', { s3Url: 'http://minio.minio.svc:9000' }), net, 'velero').reason).toBe('the Service minio/minio of this cluster');
+  });
+
+  it("a host this cluster's Ingress or node serves is inside", () => {
+    expect(where('https://s3.192-168-1-10.nip.io')).toBe('inside');
+    expect(where('https://store.lab.example')).toBe('inside');
+    expect(where('http://192.168.1.10:30971')).toBe('inside');
+  });
+
+  it('a public cloud is outside; no endpoint with a cloud provider too', () => {
+    expect(where('https://s3.eu-west-1.amazonaws.com')).toBe('outside');
+    expect(where(undefined, 'aws')).toBe('outside');
+    expect(where(undefined, 'velero.io/gcp')).toBe('outside');
+  });
+
+  it('anything else is "cannot tell", never outside', () => {
+    expect(where('https://nas.home.lan:9000')).toBe('unknown');
+    expect(where('http://192.168.5.40:9000')).toBe('unknown');
+    expect(where(undefined, 'acme')).toBe('unknown');
+  });
+
+  it("an administrator's annotation decides", () => {
+    expect(locationPlace(location('x', { s3Url: 'https://nas.home.lan', annotations: { 'cellar.magesgate.com/location': 'outside' } }), net, 'velero').where).toBe('outside');
+  });
+
+  it('hostOf reads endpoints with or without a scheme', () => {
+    expect(hostOf('http://MinIO.minio.svc:9000/bucket')).toBe('minio.minio.svc');
+    expect(hostOf('s3.local:9000')).toBe('s3.local');
+    expect(hostOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('volumeCounts and backupDurability', () => {
+  const b = backup('shop-1', { at: '2026-12-14T02:00:00Z', spec: { snapshotMoveData: true } });
+  const lbl = { metadata: { labels: { 'velero.io/backup-name': 'shop-1' } } };
+  const du = obj('DataUpload', 'du1', lbl);
+  const pvb = obj('PodVolumeBackup', 'pvb1', lbl);
+  const vsc = obj('VolumeSnapshotContent', 'vsc1', lbl);
+
+  it('counts the objects labelled with the backup', () => {
+    expect(volumeCounts(b, { dataUploads: [du], podVolumeBackups: [pvb], snapshotContents: [vsc] })).toEqual({ copied: 1, files: 1, snapshots: 0, native: 0, estimated: false });
+    const snap = backup('shop-1', { at: '2026-12-14T02:00:00Z' });
+    expect(volumeCounts(snap, { dataUploads: [], podVolumeBackups: [], snapshotContents: [vsc] }).snapshots).toBe(1);
+  });
+
+  it('estimates from the status when the lists are not readable', () => {
+    const s = { ...b, status: { ...b.status, csiVolumeSnapshotsCompleted: 2 } };
+    expect(volumeCounts(s, { dataUploads: null, podVolumeBackups: null, snapshotContents: null })).toMatchObject({ copied: 2, snapshots: 0, estimated: true });
+  });
+
+  const out = locationPlace(location('aws'), net, 'velero');
+  const inside = locationPlace(location('m', { s3Url: 'http://minio.minio.svc:9000' }), net, 'velero');
+
+  it('copied out of the cluster survives', () => {
+    expect(backupDurability(b, out, { copied: 2, files: 0, snapshots: 0, native: 0, estimated: false })).toMatchObject({ durability: 'survives', headline: 'Copied out of the cluster' });
+  });
+
+  it('snapshots stay inside, whatever the location', () => {
+    const d = backupDurability(b, out, { copied: 0, files: 0, snapshots: 2, native: 0, estimated: false });
+    expect(d).toMatchObject({ durability: 'partial', headline: 'Snapshots inside this cluster only' });
+    expect(d.sentence).toMatch(/2 volumes are snapshots in the cluster's storage only/);
+  });
+
+  it('a location inside the cluster protects from mistakes only', () => {
+    const d = backupDurability(b, inside, { copied: 1, files: 0, snapshots: 0, native: 0, estimated: false });
+    expect(d.durability).toBe('inside');
+    expect(d.sentence).toMatch(/protects from mistakes, not from losing the cluster/);
+  });
+});
