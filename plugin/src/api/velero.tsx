@@ -45,6 +45,7 @@ import {
 import { useSettings } from '../shell/settings';
 import { currentCluster, kget } from './client';
 import { apiGroupServed, useApiGroupServed } from './discovery';
+import { freshen, freshVersion, subscribeFresh } from './fresh';
 import { useK4all } from './k4all';
 import { useCanState } from './permissions';
 import {
@@ -442,8 +443,15 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
   const permissions = usePermissions(ns);
   const permSig = JSON.stringify(permissions);
 
+  // Objects Cellar just wrote, laid over the lists until a poll catches up (src/api/fresh.ts).
+  const fresh = React.useSyncExternalStore(subscribeFresh, freshVersion);
   const value = React.useMemo<VeleroData>(() => {
     const merged: Lists = { ...lists };
+    for (const f of FEEDS) {
+      const l = merged[f.name];
+      const items = l.loaded ? freshen(f.kind, l.items) : l.items;
+      if (items !== l.items) merged[f.name] = { ...l, items } as any;
+    }
     for (const f of FEEDS) if (f.when && !f.when(capabilities) && capabilities.velero !== null) merged[f.name] = NOT_SERVED;
     const deployment = merged.deployments.items.find(isVeleroServer) ?? null;
     const nodeAgentDs = merged.daemonSets.items.find(d => d.metadata.name === 'node-agent') ?? null;
@@ -462,7 +470,7 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
       refresh,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lists, cluster, install, ns, capSig, permSig, refresh]);
+  }, [lists, cluster, install, ns, capSig, permSig, refresh, fresh]);
 
   return (
     <>

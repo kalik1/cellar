@@ -29,6 +29,7 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { applyChange, ChangeOp, writeSecretBlind } from '../api/apply';
 import { errorText } from '../api/client';
+import { rememberWrite } from '../api/fresh';
 import { runTask } from '../api/tasks';
 import { cleanForDiff, diffLines, withContext } from '../model/diff';
 import { Until } from '../model/tasks';
@@ -166,11 +167,13 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
   const name = subject?.metadata?.name || (subject?.metadata?.generateName ? `${subject.metadata.generateName}…` : '');
   const what = `${subject?.kind ?? 'object'} ${subject?.metadata?.namespace ? `${subject.metadata.namespace}/` : ''}${name}`;
 
-  const writeOne = (st: ChangeStep, dryRun: boolean): Promise<Obj | null> => {
+  const writeOne = async (st: ChangeStep, dryRun: boolean): Promise<Obj | null> => {
     const obj = (st.op === 'delete' ? st.before : st.after) as Obj;
-    return obj?.kind === 'Secret' && st.op !== 'delete'
-      ? writeSecretBlind(obj, dryRun).then(() => null)
-      : (applyChange(st.op, obj, dryRun, st.before) as Promise<Obj | null>);
+    if (obj?.kind === 'Secret' && st.op !== 'delete') return writeSecretBlind(obj, dryRun).then(() => null);
+    const r = (await applyChange(st.op, obj, dryRun, st.before)) as Obj | null;
+    // Polled lists catch up later: show what was written at once (src/api/fresh.ts).
+    if (!dryRun) rememberWrite(st.op === 'delete' ? null : r && typeof r === 'object' && (r as Obj).metadata ? r : null, obj, st.op === 'delete');
+    return r;
   };
   /** Writes every step in order; resolves with the main object's answer. */
   const write = async (dryRun: boolean): Promise<Obj | null> => {
