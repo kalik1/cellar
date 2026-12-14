@@ -9,7 +9,7 @@ import Box from '@mui/material/Box';
 import yaml from 'js-yaml';
 import React from 'react';
 import { readItems, useVelero } from '../../api/velero';
-import { parsePolicies } from '../../model/policies';
+import { parsePolicies, policySummary } from '../../model/policies';
 import { Obj } from '../../model/types';
 import { VM_LABEL } from '../../model/vms';
 import { hrefFor, useNav } from '../../shell/nav';
@@ -80,7 +80,7 @@ export function Policies() {
       cell: r => {
         if (!r.cm) return <StateLabel tone="err">Missing</StateLabel>;
         const p = parsePolicies(r.cm, r.global);
-        return p.problems.length ? <StateLabel tone="err" title={p.problems.join('\n')}>Refused: {p.problems[0]}</StateLabel> : <StateLabel tone="ok">{`${p.doc?.volumePolicies?.length ?? 0} policies`}</StateLabel>;
+        return p.problems.length ? <StateLabel tone="err" title={p.problems.join('\n')}>Refused: {p.problems[0]}</StateLabel> : <StateLabel tone={policySummary(p.doc) === 'No policy' ? 'idle' : 'ok'}>{policySummary(p.doc)}</StateLabel>;
       },
       width: 320,
     },

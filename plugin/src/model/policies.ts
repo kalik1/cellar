@@ -26,7 +26,7 @@
  */
 
 import yaml from 'js-yaml';
-import { parseQuantity } from './format';
+import { count, parseQuantity } from './format';
 import { Obj } from './types';
 
 export const POLICY_VERSION = 'v1';
@@ -437,3 +437,12 @@ export const ACTION_WORDS: Record<string, string> = {
   'fs-backup': 'File copy',
   custom: 'Custom (a third-party plugin decides)',
 };
+
+/** What a policies ConfigMap holds, for the list: its volume policies in words, and its resource filters. */
+export function policySummary(doc: PolicyDoc | null | undefined): string {
+  const n = doc?.volumePolicies?.length ?? 0;
+  const filters = !!(doc?.includeExcludePolicy || doc?.clusterScopedFilterPolicy || doc?.namespacedFilterPolicies?.length);
+  if (n && filters) return `${count(n, 'volume policy', 'volume policies')} and resource filters`;
+  if (n) return count(n, 'volume policy', 'volume policies');
+  return filters ? 'Resource filters only' : 'No policy';
+}

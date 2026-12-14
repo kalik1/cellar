@@ -1,4 +1,4 @@
-import { conditionsMatch, conditionWords, docProblems, firstMatch, inCapacity, parseCapacity, parsePolicies, policiesYaml, structuredVolume } from './policies';
+import { conditionsMatch, conditionWords, docProblems, firstMatch, inCapacity, parseCapacity, parsePolicies, policiesYaml, policySummary, structuredVolume } from './policies';
 import { obj } from './testing';
 
 // Cases ported from Velero v1.19.0 internal/resourcepolicies/resource_policies_test.go
@@ -120,5 +120,17 @@ describe('matching a volume', () => {
   it('says a policy in words', () => {
     expect(conditionWords(undefined)).toBe('every volume');
     expect(conditionWords({ capacity: '0,10Gi', storageClass: ['a', 'b'] })).toBe('at most 10Gi; StorageClass a or b');
+  });
+});
+
+describe('policySummary (the Velero column of the policies list)', () => {
+  it('counts volume policies in words, and says when the ConfigMap holds resource filters', () => {
+    expect(policySummary({ version: 'v1', volumePolicies: [{ conditions: {}, action: { type: 'skip' } }] })).toBe('1 volume policy');
+    expect(policySummary({ version: 'v1', volumePolicies: [{ conditions: {}, action: { type: 'skip' } }, { conditions: {}, action: { type: 'fs-backup' } }] })).toBe('2 volume policies');
+    // Back up this VM's ConfigMap: no volume policy, a namespaced filter.
+    expect(policySummary({ version: 'v1', namespacedFilterPolicies: [{ namespaces: ['vms'] }] })).toBe('Resource filters only');
+    expect(policySummary({ version: 'v1', volumePolicies: [{ conditions: {}, action: { type: 'skip' } }], includeExcludePolicy: { includedNamespaceScopedResources: ['pods'] } })).toBe('1 volume policy and resource filters');
+    expect(policySummary({ version: 'v1', volumePolicies: [] })).toBe('No policy');
+    expect(policySummary(null)).toBe('No policy');
   });
 });
