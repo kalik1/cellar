@@ -81,9 +81,17 @@
 # cellar-backup-hooks (end of this file) refuses a Backup or Schedule whose
 # hooks are set or changed unless the requester may create
 # backuphooks.cellar.magesgate.com in its namespace: cellar-admin may,
-# cellar-operator may not, cluster administrators and Velero's own service
-# account may (a schedule's backups keep its hooks). Needs Kubernetes 1.30
-# or newer (admissionregistration.k8s.io/v1, CEL authorizer).
+# cellar-operator may not, cluster administrators may. Velero's own service
+# account passes when it creates a Backup: a schedule's backups carry the
+# schedule's hooks, which the policy checked when the Schedule was written.
+# Velero runs in the namespace its Backups live in, so the policy lets
+# through a Backup created by a service account of that namespace
+# (system:serviceaccount:<the Backup's namespace>:*), whatever Velero's
+# service account is named (velero-server with the Helm chart, velero with
+# `velero install`) and even when it is not cluster-admin. It trusts every
+# service account of Velero's namespace: keep nothing else running there.
+# Needs Kubernetes 1.30 or newer (admissionregistration.k8s.io/v1, CEL
+# authorizer).
 #
 # Bind cellar-viewer, cellar-operator and cellar-admin-cluster with a
 # ClusterRoleBinding; bind cellar-admin with a RoleBinding in the namespace
@@ -266,7 +274,9 @@ rules:
 # Refuses hooks on Backups and Schedules from whoever may not create
 # backuphooks.cellar.magesgate.com in their namespace (see the top of this
 # file). Only hook rules that are set or changed are checked: Velero and
-# other controllers update Backups without that right.
+# other controllers update Backups without that right. A Backup created by
+# a service account of its own namespace passes: Velero, making a
+# schedule's backups.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -292,10 +302,16 @@ spec:
         request.resource.resource == 'schedules'
         ? oldObject.?spec.?template.?hooks.?resources.orValue([])
         : oldObject.?spec.?hooks.?resources.orValue([])
+    # Velero creating a schedule's Backup: a service account of the namespace the Backup is in.
+    - name: veleroCreatesBackup
+      expression: >-
+        request.operation == 'CREATE' && request.resource.resource == 'backups' &&
+        request.userInfo.username.startsWith('system:serviceaccount:' + request.namespace + ':')
   validations:
     - expression: >-
         size(variables.hooks) == 0 ||
         variables.hooks == variables.oldHooks ||
+        variables.veleroCreatesBackup ||
         authorizer.group('cellar.magesgate.com').resource('backuphooks').namespace(request.namespace).check('create').allowed()
       reason: Forbidden
       message: >-

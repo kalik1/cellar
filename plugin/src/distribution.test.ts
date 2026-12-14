@@ -222,6 +222,10 @@ describe("hooks (commands run through Velero's cluster-admin account)", () => {
     expect(vars.oldHooks).toContain('oldObject == null');
     const [rule] = policy?.spec.validations ?? [];
     expect(rule.expression).toContain('size(variables.hooks) == 0');
+    // Velero's service account creates a schedule's Backups with its hooks: a service account of the Backup's namespace, on create only.
+    expect(rule.expression).toContain('variables.veleroCreatesBackup');
+    expect(vars.veleroCreatesBackup).toContain("request.operation == 'CREATE' && request.resource.resource == 'backups'");
+    expect(vars.veleroCreatesBackup).toContain("request.userInfo.username.startsWith('system:serviceaccount:' + request.namespace + ':')");
     expect(rule.expression).toContain('variables.hooks == variables.oldHooks');
     // Namespaced: cellar-admin is bound with a RoleBinding in Velero's namespace.
     expect(rule.expression).toContain("authorizer.group('cellar.magesgate.com').resource('backuphooks').namespace(request.namespace).check('create').allowed()");

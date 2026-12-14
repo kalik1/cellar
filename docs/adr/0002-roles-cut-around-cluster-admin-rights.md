@@ -76,8 +76,17 @@ ConfigMaps of the target namespaces.
   Schedule whose hook rules are set or changed unless the requester may
   `create` `backuphooks.cellar.magesgate.com` in its namespace, a virtual
   resource checked with the CEL authorizer. cellar-admin has that rule;
-  cluster administrators and Velero's service account pass (a schedule's
-  backups keep its hooks); hooks left unchanged by an update pass, so
+  cluster administrators pass. Velero's service account passes when it
+  creates a Backup (a schedule's backups carry the schedule's hooks,
+  checked when the Schedule was written), also when it is not
+  cluster-admin (review finding, 2026-12-14): the policy lets through a
+  Backup created by a service account of the Backup's own namespace,
+  `system:serviceaccount:<namespace>:*`. Velero's Backups live in its
+  namespace, the bundle is the same on every cluster, and the account's
+  name varies (velero-server with the Helm chart, velero with
+  `velero install`), so the namespace is the one fact the policy can
+  match. It trusts every service account of Velero's namespace: running
+  a pod there as any of them already gives Velero's own account; hooks left unchanged by an update pass, so
   controllers that label or patch Backups are not refused. The UI disables
   the hook fields, and "Back up now" from a schedule with hooks, for users
   without it (`permissions.useHooks`); they say Kubernetes refuses them
