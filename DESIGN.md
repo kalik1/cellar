@@ -92,6 +92,11 @@ characters for prose.
 | Volumes | the method matrix: StorageClasses × {Snapshot and copy, Snapshot only, File copy}, each cell ready or why not, with the fix ("Mark the snapshot class for Velero") |
 | Data movement | node strip: node agents per node, transfers in flight with bytes done/total |
 | Virtual machines | VMs as a rack row each (last recovery point, frozen-guest consistency) |
+| A schedule, a protection plan | its rack row (or the plan's own week clock) with the verdict and its actions |
+| A storage location | its route and verdict, with Make default, Edit, Replace credentials, Delete |
+
+Repositories, Server and Activity have no band: they are calm reference
+pages (tables and panels), with nothing a user must notice first.
 
 Everything around the band stays calm and dense: tables, panels, forms.
 
@@ -153,6 +158,16 @@ and Hangar's chassis.
   answer: a dry run checks the CRD schema only, Velero validates when it
   picks the object up (FailedValidation with its reasons). Secrets are
   written blind (create, else PUT without resourceVersion) and never shown.
+- **A write shows at once** (`api/fresh.ts`, one mechanism for every
+  screen): `applyChange` records the API server's answer, which
+  `useVelero()` lays over the list of its kind until the list holds that
+  version (3 minutes at most), and asks for that list again: a polled
+  feed puts a per-kind counter in its query, a new query Headlamp fetches
+  at once instead of answering from its 3-minute cache. "Read everything
+  again" (`refresh()`) bumps every kind. Tasks never see the overlay: they
+  wait for the cluster's own answer.
+- **Files are read once the role is known**: no DownloadRequest or exec is
+  tried while Cellar still asks what the role may do.
 - **Activity**: every task, per cluster, in localStorage.
 - **The app-bar badge** lists Backups and storage locations of every
   namespace once a minute, only where `velero.io` is served.
@@ -190,9 +205,17 @@ and Hangar's chassis.
   create --from-schedule`), Velero's own validations before Velero.
 - `coverage`: every spec field of the 13 CRDs mapped to its screen, one
   table per screen (`model/coverage/<area>.ts`); the test reads the
-  vendored CRDs (`plugin/test/crds/v1.19.0`) and fails on an unmapped or a
-  stale field. Fields of screens not built yet are "pending". The keys of
-  the ConfigMaps Velero reads are listed by hand.
+  vendored CRDs (`plugin/test/crds/v1.19.0`) and fails on an unmapped, a
+  stale or a pending field: every field of Velero 1.19.0 and every key of
+  the ConfigMaps Velero reads (listed by hand from its code) is done. A
+  field shown but never edited says so (`mode: show`: Velero writes it,
+  such as a transfer's spec, edited only by Cancel); a whole subtree edited
+  as YAML is one entry (`subtree`: hook rules, label expressions, resource
+  filters of a volume policy). No field is left without a place.
+- `scope`: what a backup covers of a namespace; `backupCoverage` and
+  `madeBefore`: a backup made before a namespace, a VM or a claim existed
+  holds nothing of it (the rack, the verdict, the VM rows and the details
+  sections all ask it).
 
 ## 11. Code layout
 
@@ -204,16 +227,21 @@ plugin/
   src/shell/              CellarApp, TopBar, nav (routes, ViewProps, hrefs), routes (the view
                           table), Gate (not installed, cannot tell), AppBadge, ActivityStrip, settings
   src/api/                client, discovery, k4all, permissions, resources (KINDS), velero
-                          (useVelero, FEEDS), derived (places, rack, durability, volume world),
-                          apply (dry run, JSON patch, blind Secrets), tasks (runTask, until),
-                          artifacts (download or CLI), managedFields
-  src/model/              pure logic with tests (see §10), types, phase, format, server, badge,
-                          backupList, artifacts, execFrames, names, ownership, patch, diff
+                          (useVelero, FEEDS), fresh (writes shown at once, lists read again),
+                          derived (places, rack, durability, volume world), apply (dry run, JSON
+                          patch, blind Secrets), tasks (runTask, until), artifacts (download or
+                          CLI), managedFields, lookup
+  src/model/              pure logic with tests (see §10): cron, runs, rack, attention,
+                          durability, volumes, scope, backupSpec, restoreSpec, restoreFiles,
+                          locationSpec, policies, volumePlan, matrix, transfers, nodeAgentConfig,
+                          repoConfig, serverFlags, vms, coverage; types, phase, format, server,
+                          badge, backupList, artifacts, execFrames, names, ownership, patch, diff
   src/ui/                 tokens, kit, Mark (arch, glyphs, chips), Rack, DataTable, ChangeDialog,
-                          dialogs, form, LogViewer, ArtifactState, Place, Placeholder
-  src/views/<area>/       overview, backups (built); schedules, restores, locations, volumes,
-                          vms, movement, repositories, server, activity (placeholders)
-  src/details/            sections on Headlamp's own pages (pending)
+                          dialogs, form (with Step), reasons (role reasons, worded once),
+                          LogViewer, ArtifactState, Place, Placeholder
+  src/views/<area>/       overview, backups, schedules, restores, locations, volumes, vms,
+                          movement, repositories, server, activity
+  src/details/            the Backups section on Namespace, PVC (and VirtualMachine) pages
 ```
 
 ## 12. Decisions
@@ -226,12 +254,27 @@ plugin/
   server's flags decide, and on k4all those default to snapshot and copy.
 - The roles are cut around Velero's cluster-admin-equivalent rights
   (ADR-0002): DownloadRequests, Restores and exec in the server pod are
-  cellar-admin.
+  cellar-admin. In Velero's namespace only (its RoleBinding), cellar-admin
+  also gets a Secret by name (a Ceph bucket claim's keys, never shown),
+  makes ObjectBucketClaims, and deletes Backup records (forgetting a
+  deleted location's backups, as `velero backup-location delete` does:
+  the data stays in the bucket). Hooks are cellar-admin through an
+  admission policy; the UI says "Kubernetes refuses" only when it sees it.
+- One look across the screens (critique pass, 2026-12-14): panels have no
+  title icon (the band is the loud element); a disabled control's reason
+  comes from `ui/reasons.ts` when two screens share the action, and reads
+  on keyboard focus too; the numbered questions of every simple flow are
+  the form kit's `Step`; how a file was read is a footnote under it; a
+  task's answer is in words ("Partially failed"), never a raw phase.
 - Fields k4all applies (managedFields of `k4all-operator`) are shown
   read-only with "Managed by k4all — change it in the k4all addon"
   (`model/ownership.ts`, shared with Hangar and Cairn). `useVelero().server.k4all`
-  says whether k4all applies the Deployment, for the Server screen (pending)
-  to show its flags read-only with a link to `/k4all/settings/backup`.
+  says whether k4all applies the Deployment: the Server screen then shows
+  every flag as set by the k4all release, and the four ClusterConfig ones
+  (node agent, default volume method, default TTL) with a link to
+  `/k4all/settings/backup`.
+
+
 
 ## 13. Known limits
 
@@ -239,7 +282,7 @@ plugin/
   the paused span as missed runs; a backup deleted by hand looks like a
   missed run (the readout says "missed, or deleted since").
 - The server's time zone is taken as UTC (Velero's image) unless the
-  schedule names one (`CRON_TZ=`).
+  schedule names one (`CRON_TZ=`); the week clock draws in the browser's.
 - Reading a backup's files needs cellar-admin, and a location the browser
   or the server pod can reach (ADR-0001); item operations and the contents
   tarball need the download.
@@ -247,7 +290,15 @@ plugin/
   behind a LoadBalancer reached by a DNS name the cluster does not list is
   "cannot tell".
 - A snapshot restore's Restore completes before the data is back (the PVC
-  is populated when its pod starts): the Restores screen must say so.
+  is populated when its pod starts): the Restores screen says so.
 - `incrementalBytes` of transfers reports the full size on incremental runs:
   never shown as "uploaded".
+- Velero refreshes its discovery every 5 minutes: a backup naming a kind
+  newer than that ends partly failed ("Cannot resolve kind").
+- Headlamp 0.46's custom resource page does not render plugin sections:
+  the VirtualMachine Backups section shows nowhere yet.
+- The restore wizard's check for existing objects lists each kind in the
+  target namespaces: what the role cannot list is said ("Not checked").
+- The Ceph bucket flow (ObjectBucketClaim) and k4all's read-only flags are
+  built and unit-tested, not run on a cluster with Rook or on k4all.
 - Tables render 300 rows, then "Show all"; logs the last 3000 lines.
