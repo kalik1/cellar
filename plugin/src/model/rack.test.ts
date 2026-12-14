@@ -72,6 +72,15 @@ describe('buildRack by namespace', () => {
     expect(shop.detail).toBe('in nightly');
     expect(rack.rows[1].detail).toBe('in no schedule');
   });
+
+  it('leaves out the backups made before a namespace existed (made again under an old name)', () => {
+    const reborn = { ...ns('wiki'), metadata: { name: 'wiki', creationTimestamp: '2026-12-14T10:00:00Z' } };
+    const rack = buildRack(base({ backups, schedules: [nightly], group: 'namespace', namespaces: [ns('shop'), reborn, ns('velero')] }));
+    const wiki = rack.rows.find(r => r.label === 'wiki')!;
+    expect(wiki.marks.filter(m => m.kind === 'backup')).toEqual([]);
+    expect(wiki.state).toBe('no recovery point');
+    expect(rack.verdict.sentences[0]).toBe('1 of 2 namespaces have a recovery point from the last 24 hours.');
+  });
 });
 
 describe('verdict', () => {

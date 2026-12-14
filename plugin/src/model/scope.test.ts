@@ -1,5 +1,5 @@
-import { coverage, globRegExp, isWholeCluster, picksObjects, scopeWords, userSpec } from './scope';
-import { ns } from './testing';
+import { backupCoverage, coverage, globRegExp, isWholeCluster, madeBefore, picksObjects, scopeWords, userSpec } from './scope';
+import { backup, ns } from './testing';
 
 describe('scope', () => {
   it('globs like Velero (1.18 namespace wildcards)', () => {
@@ -39,5 +39,15 @@ describe('scope', () => {
     expect(scopeWords({ includedNamespaces: ['shop', 'wiki'] })).toBe('namespaces shop, wiki');
     expect(scopeWords({ includedNamespaces: ['shop'], labelSelector: { matchLabels: { app: 'db' } } })).toBe('objects labelled app=db in namespace shop');
     expect(scopeWords({ excludedNamespaces: ['kube-system'] })).toBe('every namespace but kube-system');
+  });
+});
+
+describe('what a backup holds of a namespace made after it', () => {
+  const b = backup('nightly', { at: '2026-12-14T02:00:00Z', ns: ['shop'] });
+  it('holds nothing of a namespace made after it, and all of one made before', () => {
+    expect(backupCoverage(b, 'shop', { ...ns('shop'), metadata: { name: 'shop', creationTimestamp: '2026-12-14T03:00:00Z' } })).toBe('none');
+    expect(backupCoverage(b, 'shop', { ...ns('shop'), metadata: { name: 'shop', creationTimestamp: '2026-12-01T00:00:00Z' } })).toBe('all');
+    expect(backupCoverage(b, 'shop', ns('shop'))).toBe('all');
+    expect(madeBefore(b, null)).toBe(false);
   });
 });

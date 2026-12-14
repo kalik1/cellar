@@ -6,7 +6,8 @@
  * is never backed up.
  */
 
-import { BackupSpec, LABELS, Obj } from './types';
+import { backupTime } from './runs';
+import { Backup, BackupSpec, LABELS, Obj } from './types';
 
 export type Coverage = 'all' | 'part' | 'none';
 
@@ -59,6 +60,21 @@ export function coverage(spec: BackupSpec | undefined, ns: string, namespace?: O
   const included = inc.length === 0 || matchesAny(ns, inc);
   if (!included || matchesAny(ns, spec.excludedNamespaces)) return 'none';
   return picksObjects(spec) ? 'part' : 'all';
+}
+
+/** A backup made before the object (a namespace, a VM, a claim) existed cannot hold it, whatever its filters say. */
+export function madeBefore(b: Backup, obj?: Obj | null): boolean {
+  const born = Date.parse(obj?.metadata?.creationTimestamp ?? '');
+  return !Number.isNaN(born) && backupTime(b) < born;
+}
+
+/**
+ * How much of namespace `ns` a backup holds: what its spec covers, and
+ * nothing when it was made before that namespace existed (a namespace made
+ * again under an old name is not in the old backups).
+ */
+export function backupCoverage(b: Backup, ns: string, namespace?: Obj | null): Coverage {
+  return madeBefore(b, namespace) ? 'none' : coverage(b.spec, ns, namespace);
 }
 
 /** The whole cluster: every namespace, nothing picked out. */

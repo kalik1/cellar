@@ -6,7 +6,7 @@
 
 import { isRestorable } from '../model/phase';
 import { backupTime } from '../model/runs';
-import { coverage } from '../model/scope';
+import { coverage, madeBefore } from '../model/scope';
 import { Backup, Obj, Schedule } from '../model/types';
 import { vmCoverage } from '../model/vms';
 
@@ -26,10 +26,8 @@ export function protectionOf(obj: Obj, backups: Backup[], schedules: Schedule[])
     .map(s => ({ s, c: covers(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels) }))
     .filter(x => x.c)
     .map(x => ({ s: x.s, part: x.c === 'part', paused: !!x.s.spec?.paused }));
-  // A backup made before the object existed cannot hold it.
-  const born = Date.parse(obj.metadata.creationTimestamp ?? '') || 0;
   const last = backups
-    .filter(b => isRestorable(b) && backupTime(b) >= born && covers(b.spec, b.metadata.labels) === 'all')
+    .filter(b => isRestorable(b) && !madeBefore(b, obj) && covers(b.spec, b.metadata.labels) === 'all')
     .sort((a, b) => backupTime(b) - backupTime(a))[0];
   return { schedules: scheds, last, ns };
 }

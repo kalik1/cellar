@@ -35,7 +35,7 @@ import { isRestorable } from './phase';
 import { POLICY_VERSION } from './policies';
 import { backupMark, RackMark, RackRow } from './rack';
 import { backupTime, scheduleRuns, scheduleTtl } from './runs';
-import { coverage } from './scope';
+import { coverage, madeBefore } from './scope';
 import { Backup, BackupSpec, Obj, Schedule } from './types';
 
 /** Labels Cellar puts on a backup of one VM (and its policy ConfigMap). */
@@ -120,10 +120,8 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
       const schedules = input.schedules
         .map(s => ({ schedule: s, cover: vmCoverage(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels, vm, nsObj) }))
         .filter((x): x is { schedule: Schedule; cover: VmCover } => !!x.cover);
-      // A backup made before the VM existed cannot hold it, whatever its filters say.
-      const born = Date.parse(vm.metadata.creationTimestamp ?? '') || 0;
       const backups = input.backups
-        .filter(b => backupTime(b) >= born)
+        .filter(b => !madeBefore(b, vm))
         .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, nsObj) }))
         .filter((x): x is { backup: Backup; cover: VmCover } => !!x.cover)
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));

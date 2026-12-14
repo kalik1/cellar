@@ -14,7 +14,7 @@ import { cronWords } from './cron';
 import { lowerFirst, ms } from './format';
 import { backupPhase, isBackupRunning, isBackupWaiting, isRestorable, locationPhase, schedulePhase, Tone, worst } from './phase';
 import { backupTime, scheduleRuns, scheduleTtl } from './runs';
-import { coverage } from './scope';
+import { backupCoverage, coverage } from './scope';
 import { Backup, BackupStorageLocation, LABELS, Obj, Schedule } from './types';
 
 export type RackWindow = '24h' | '7d' | '30d';
@@ -168,7 +168,7 @@ function namespaceRows(input: RackInput, from: number, to: number): RackRow[] {
     for (const b of backups) {
       const t = backupTime(b);
       if (t < from || t > to) continue;
-      const c = coverage(b.spec, name, ns);
+      const c = backupCoverage(b, name, ns);
       if (c !== 'none') marks.push({ ...backupMark(b, now), key: `b:${b.metadata.name}:${name}`, partial: c === 'part' });
     }
     const covering = schedules.filter(s => !s.spec?.paused && s.status?.phase !== 'FailedValidation' && coverage(s.spec?.template, name, ns) !== 'none');
@@ -244,7 +244,7 @@ export function verdict(input: RackInput, rows: RackRow[]): Verdict {
   const { backups, locations, now } = input;
   const nsObjs = countedNamespaces(input.namespaces, input.veleroNamespace);
   const recent = backups.filter(b => isRestorable(b) && now - backupTime(b) <= 86_400_000);
-  const protectedNs = nsObjs.filter(ns => recent.some(b => coverage(b.spec, ns.metadata.name, ns) !== 'none')).length;
+  const protectedNs = nsObjs.filter(ns => recent.some(b => backupCoverage(b, ns.metadata.name, ns) !== 'none')).length;
   const n = nsObjs.length;
   const sentences: string[] = [];
   const tones: Tone[] = [];
