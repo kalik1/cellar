@@ -167,6 +167,8 @@ export type Lookup = (kind: string, namespace: string, name: string) => Obj | nu
 /** Outcome of an `until` check: null while waiting (no news). */
 /** A Velero phase in words, as the screens say it: "PartiallyFailed" → "Partially failed". */
 export function phaseWords(ph: string): string {
+  // As the phase words of backups and restores say it (model/phase.ts).
+  if (ph === 'FailedValidation') return 'Refused by Velero';
   return ph.replace(/([a-z])([A-Z])/g, (_m, a: string, b: string) => `${a} ${b.toLowerCase()}`);
 }
 

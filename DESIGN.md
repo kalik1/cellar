@@ -44,7 +44,7 @@ without learning; the band is Cellar's own):
 No extra accent colour: buttons and links use Headlamp's primary, so Cellar sits in
 Headlamp like its siblings. The band is the only place with Cellar's colour.
 
-Type: Headlamp's font only. Scale (rem): band verdict 1.375/500, page title 1.25/600,
+Type: Headlamp's font only. Scale (rem): band verdict 1.375/500 (1.125 on a phone), page title 1.25/600,
 section 1/600, body 0.875/400, small 0.75/400; tabular numbers everywhere; monospace
 only for Kubernetes identifiers (backup, schedule, namespace, PVC names), never for
 labels. Sentence case; no all-caps labels, no eyebrow labels above headings, no

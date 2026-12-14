@@ -48,9 +48,12 @@ export interface Artifact {
 export class ArtifactUnavailable extends Error {
   /** Why each way did not work, in words. */
   reasons: { via: Transport | 'role'; text: string }[];
-  constructor(what: string, reasons: { via: Transport | 'role'; text: string }[]) {
+  /** No way was tried: the role allows none (plan() denied both). Trying again would not help. */
+  roleOnly: boolean;
+  constructor(what: string, reasons: { via: Transport | 'role'; text: string }[], roleOnly = false) {
     super(`Cellar could not read ${what}.`);
     this.reasons = reasons;
+    this.roleOnly = roleOnly;
   }
 }
 
@@ -272,7 +275,7 @@ async function readFresh(ctx: ArtifactContext, kind: DownloadTargetKind, name: s
       reasons.push({ via, text: e instanceof Error ? e.message : errorText(e) });
     }
   }
-  throw new ArtifactUnavailable(`${KINDS[kind].words} of ${name}`, [...reasons, ...denied]);
+  throw new ArtifactUnavailable(`${KINDS[kind].words} of ${name}`, [...reasons, ...denied], order.length === 0 && reasons.length === 0 && denied.length > 0);
 }
 
 export interface ArtifactState {

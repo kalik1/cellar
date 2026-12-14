@@ -529,7 +529,7 @@ export function RestorePage({ name, tab }: { name: string; tab?: string }) {
         <Tabs
           value={current}
           variant="scrollable"
-          scrollButtons={false}
+          scrollButtons="auto"
           aria-label="Restore details"
           sx={{ minHeight: 40, '& .MuiTab-root': { minHeight: 40, textTransform: 'none', fontSize: t.type.body, px: 1.5, minWidth: 0 }, '& .MuiTab-root.Mui-focusVisible': { outline: `2px solid ${t.focus}`, outlineOffset: -2 } }}
         >

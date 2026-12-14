@@ -1,4 +1,4 @@
-import { checkUntil, Lookup, resolveTasks, statusReason, Task, TaskStore } from './tasks';
+import { checkUntil, Lookup, phaseWords, resolveTasks, statusReason, Task, TaskStore } from './tasks';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -58,5 +58,12 @@ describe('TaskStore and resolveTasks', () => {
   it('times out into "check it"', () => {
     const t: Task = { id: '1', title: 'x', status: 'running', started: 0, timeoutMs: 1000, until: { type: 'exists', kind: 'Backup', namespace: 'velero', name: 'nope' } };
     expect(resolveTasks([t], get, 5000)).toEqual([{ id: '1', patch: { status: 'warning', message: 'Not confirmed yet: check the target' } }]);
+  });
+
+  it('says phases in words, as the screens do', () => {
+    expect(phaseWords('PartiallyFailed')).toBe('Partially failed');
+    expect(phaseWords('WaitingForPluginOperations')).toBe('Waiting for plugin operations');
+    expect(phaseWords('FailedValidation')).toBe('Refused by Velero');
+    expect(phaseWords('Completed')).toBe('Completed');
   });
 });

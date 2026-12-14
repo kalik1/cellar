@@ -22,10 +22,10 @@ export function ArtifactGate({ state, what, children }: { state: ArtifactState; 
         <CircularProgress size={16} /> Reading {what}…
       </Box>
     );
-  // Only the role stands in the way: say so calmly; trying again would not help.
-  if (state.error && state.error.reasons.length > 0 && state.error.reasons.every(r => r.via === 'role'))
+  // The role allows no way at all (nothing was tried): say so calmly; trying again would not help.
+  if (state.error?.roleOnly)
     return (
-      <Notice tone="idle" title={`Reading ${what} needs the cellar-admin role`}>
+      <Notice tone="idle" title={`Your role cannot read ${what}`}>
         {state.error.reasons.map(r => r.text).join(' ')}
       </Notice>
     );

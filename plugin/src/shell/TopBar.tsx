@@ -106,7 +106,7 @@ export function TopBar() {
         <Tabs
           value={nav.view}
           variant="scrollable"
-          scrollButtons={false}
+          scrollButtons="auto"
           aria-label="Cellar views"
           sx={{
             px: { xs: 0.5, md: 2 },
