@@ -174,8 +174,12 @@ Cellar lives under `/c/<cluster>/backup`:
   (publicUrl and CORS) or the server pod can reach.
 - The week clock draws in the browser's time zone; schedules without
   `CRON_TZ=` run in the server's (UTC in Velero's image), and say so.
-- Velero learns new kinds every 5 minutes: right after KubeVirt or another
-  CRD is installed, a backup naming it ends partly failed.
+- Velero learns new kinds every 5 minutes: right after KubeVirt is
+  installed, back up a VM again a few minutes later.
+- Without kubevirt-velero-plugin, a VM backup holds the VirtualMachine
+  object only, not its disks; the VM screens and previews say so. Each
+  "Back up this VM" backup carries one Velero 1.19 warning, "Cannot resolve
+  kind via discovery, using as-is": expected, the VM is still picked.
 - The Backups section does not show on a VirtualMachine's page: Headlamp
   0.46's custom resource page does not render plugin sections.
 - A bucket in this cluster's Ceph object store (Rook's ObjectBucketClaim)

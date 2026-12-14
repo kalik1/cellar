@@ -193,9 +193,12 @@ and Hangar's chassis.
   public cloud, or a cloud provider without endpoint), or "cannot tell":
   never guessed outside; an administrator can say it with the annotation
   `cellar.magesgate.com/location: inside|outside`. A backup's volumes:
-  copied out (DataUploads), copied as files (PodVolumeBackups), or snapshots
-  kept in the cluster's storage (from its status: Velero deletes a backup's
-  VolumeSnapshotContent objects once the snapshot is taken).
+  copied out (DataUploads; a backup Velero lists from its location comes
+  back without them, so its status's item operations count them, "from its
+  status"), copied as files (PodVolumeBackups, which Velero's sync brings
+  back), or snapshots kept in the cluster's storage (from its status: Velero
+  deletes a backup's VolumeSnapshotContent objects once the snapshot is
+  taken).
 - `volumes`: the method a PVC gets and whether it works, with Velero's
   snapshot class order (PVC annotation, backup annotation per driver, the
   class labelled for Velero, the class with the default annotation present
@@ -293,8 +296,17 @@ plugin/
   is populated when its pod starts): the Restores screen says so.
 - `incrementalBytes` of transfers reports the full size on incremental runs:
   never shown as "uploaded".
-- Velero refreshes its discovery every 5 minutes: a backup naming a kind
-  newer than that ends partly failed ("Cannot resolve kind").
+- Velero refreshes its discovery every 5 minutes: back up a VM again a few
+  minutes after KubeVirt is installed. Velero 1.19 resolves a resource
+  policy's kinds by resource name only: Back up this VM's
+  `virtualmachines.kubevirt.io` never resolves, is used as it is (and still
+  picks the VM), and adds one warning to each VM backup. The full name
+  stays: a bare `virtualmachines` matches nothing when another API group
+  serves it too.
+- Without kubevirt-velero-plugin a VM backup holds the VirtualMachine
+  object only; the VM screens say so. The VM screens were run against
+  KubeVirt 1.9.1's CRDs without a controller: what a running KubeVirt adds
+  (status, launcher pods, the plugin's graph, guest freeze) is not.
 - Headlamp 0.46's custom resource page does not render plugin sections:
   the VirtualMachine Backups section shows nowhere yet.
 - The restore wizard's check for existing objects lists each kind in the
