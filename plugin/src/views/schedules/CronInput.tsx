@@ -109,7 +109,7 @@ export function CronInput({ value, onChange, id }: { value: string | undefined; 
   const problem = repeatProblem(r);
   const presets = cronPresets(when.tz);
   return (
-    <Box id={id} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, maxWidth: 720 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, maxWidth: 720 }}>
       <Box role="group" aria-label="Quick choices" sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
         {presets.map(x => (
           <Chip key={x.words} on={cronOf(x.when) === (value ?? '').trim()} onClick={() => set(x.when)}>
@@ -227,6 +227,7 @@ export function CronInput({ value, onChange, id }: { value: string | undefined; 
       )}
       <TextField
         size="small"
+        id={id ? `${id}-raw` : undefined}
         label="As Velero reads it"
         value={value ?? ''}
         onChange={e => onChange(e.target.value)}

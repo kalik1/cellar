@@ -127,8 +127,8 @@ export function ScheduleForm({ name }: { name?: string }) {
           ) : (
             <>
               <FormSection title="When">
-                <Field label="Runs" field="spec.schedule" problem={own.find(p => p.field === 'spec.schedule')?.text}>
-                  <CronInput value={draft.spec?.schedule} onChange={x => set('spec.schedule', x)} />
+                <Field label="Runs" field="spec.schedule" id="sf-cron-raw" problem={own.find(p => p.field === 'spec.schedule')?.text}>
+                  <CronInput id="sf-cron" value={draft.spec?.schedule} onChange={x => set('spec.schedule', x)} />
                 </Field>
                 <Field
                   label="Paused"
