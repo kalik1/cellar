@@ -1,23 +1,24 @@
 /*
- * Storage locations (BackupStorageLocations, VolumeSnapshotLocations).
- * Pending: replace this file; keep the default export and ViewProps (a:
- * location name or "new").
+ * Storage locations:
+ *
+ *   /backup/locations                      the routes on the band, every location, snapshot locations
+ *   /backup/locations/new                  add storage location (by provider, then every field)
+ *   /backup/locations/vsl/<name>|new       a volume snapshot location
+ *   /backup/locations/<name>[/route]       a location ("route" for one named new or vsl)
+ *   /backup/locations/<name>/edit          edit it
  */
 
 import React from 'react';
 import { ViewProps } from '../../shell/nav';
-import { Placeholder } from '../../ui/Placeholder';
+import { AddLocation } from './AddLocation';
+import { LocationList } from './LocationList';
+import { EditLocation, LocationPage } from './LocationPage';
+import { SnapshotLocationEditor } from './SnapshotLocations';
 
-export default function LocationsView(props: ViewProps) {
-  return (
-    <Placeholder
-      title={props.a === 'new' ? 'Add storage location' : props.a ? `Storage location ${props.a}` : 'Storage locations'}
-      intro="A storage location is the bucket where Velero keeps backups. Where it is decides whether a backup survives losing the cluster."
-      items={[
-        'The route from this cluster to the bucket (cluster, endpoint, bucket and prefix), the last validation, and the verdict: inside or outside this cluster',
-        'Add a location on S3 storage (Ceph object store, MinIO, AWS) with its credentials, written and never shown again',
-        'Default location, read-only mode, validation and sync periods, snapshot locations',
-      ]}
-    />
-  );
+export default function LocationsView({ a, b }: ViewProps) {
+  if (!a) return <LocationList />;
+  if (a === 'new' && !b) return <AddLocation />;
+  if (a === 'vsl' && b && b !== 'route' && b !== 'edit') return <SnapshotLocationEditor key={b} name={b} />;
+  if (b === 'edit') return <EditLocation key={a} name={a} />;
+  return <LocationPage key={a} name={a} />;
 }
