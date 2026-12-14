@@ -1,16 +1,34 @@
 // What a restore finds in place: namespaced objects where the mapping puts them, and the backup's
 // cluster-wide objects, which keep their names whatever the mapping (review B7).
 
-const api = vi.hoisted(() => ({ paths: [] as string[], lists: {} as Record<string, string[]>, slow: false, inFlight: 0, maxInFlight: 0 }));
+const api = vi.hoisted(() => ({
+  paths: [] as string[],
+  lists: {} as Record<string, string[]>,
+  slow: false,
+  inFlight: 0,
+  maxInFlight: 0,
+  // A request that does not answer: 'abortable' until its signal aborts (then 408, as Headlamp answers), 'stuck' never settles.
+  hang: (() => null) as (path: string) => 'abortable' | 'stuck' | null,
+  aborted: 0,
+}));
 // Two made-up groups with many kinds, for the list budgets: 80 namespaced kinds, 35 cluster-wide ones.
 const many = (prefix: string, n: number, namespaced: boolean) => Array.from({ length: n }, (_, i) => ({ name: `${prefix.toLowerCase()}${i}s`, kind: `${prefix}${i}`, namespaced }));
 vi.mock('../../api/client', () => ({
-  kget: async (path: string) => {
+  kget: async (path: string, _query?: unknown, opts: { signal?: AbortSignal } = {}) => {
     api.paths.push(path);
     // Requests in flight: each one held open for a few milliseconds when `slow`.
     api.inFlight++;
     api.maxInFlight = Math.max(api.maxInFlight, api.inFlight);
     try {
+      const hang = api.hang(path);
+      if (hang === 'stuck') await new Promise(() => undefined);
+      if (hang === 'abortable')
+        await new Promise((_, reject) =>
+          opts.signal?.addEventListener('abort', () => {
+            api.aborted++;
+            reject(Object.assign(new Error('Request timed-out'), { status: 408 }));
+          })
+        );
       if (api.slow) await new Promise(resolve => setTimeout(resolve, 3));
       return answer(path);
     } finally {
@@ -32,7 +50,7 @@ function answer(path: string) {
   throw Object.assign(new Error('Forbidden'), { status: 403 });
 }
 
-import { clusterWideWords, findObjectConflicts, foundIn, MAX_IN_FLIGHT, MAX_LISTS } from './conflicts';
+import { clusterWideWords, findObjectConflicts, foundIn, MAX_IN_FLIGHT, MAX_LISTS, REQUEST_TIMEOUT_MS } from './conflicts';
 import { targetNote } from './MappingBand';
 
 const row = (gvk: string, name: string, namespace = '') => ({ gvk, kind: gvk.split('/').pop() as string, namespace, name });
@@ -48,6 +66,8 @@ beforeEach(() => {
   api.paths = [];
   api.slow = false;
   api.maxInFlight = 0;
+  api.hang = () => null;
+  api.aborted = 0;
   api.lists = {
     '/apis/apiextensions.k8s.io/v1/customresourcedefinitions': ['widgets.example.com', 'other'],
     '/apis/rbac.authorization.k8s.io/v1/clusterroles': ['admin'],
@@ -132,6 +152,58 @@ describe('findObjectConflicts', () => {
     const [a, b] = await Promise.all([findObjectConflicts(widgets, toTargets, targets), findObjectConflicts(widgets, ns => ns, new Set(nss))]);
     expect([a.checked, b.checked]).toEqual([150, 150]);
     expect(api.maxInFlight).toBe(MAX_IN_FLIGHT);
+  });
+
+  // Lets the queue move: each slot handover and each answer is a few microtasks.
+  const settle = async () => {
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+  };
+
+  it('a replaced check drops its queued lists before they take a slot, and its lists in flight are aborted', async () => {
+    // Check A, of the old mapping: 150 lists into n2, n3, n4 and shop-restored, none answering until aborted.
+    api.hang = p => (p.includes('/namespaces/') ? 'abortable' : null);
+    const stop = new AbortController();
+    const a = findObjectConflicts(widgets, toTargets, targets, { signal: stop.signal });
+    await settle();
+    const listsOf = () => api.paths.filter(p => p.includes('/namespaces/'));
+    expect(listsOf()).toHaveLength(MAX_IN_FLIGHT);
+    // The mapping changes: A is aborted, B starts on the same slots and answers.
+    stop.abort();
+    api.hang = () => null;
+    const b = await findObjectConflicts([row('example.com/v1/Widget0', 'w0', 'shop')], () => 'b1', new Set(['b1']));
+    expect(b.checked).toBe(1);
+    expect(foundIn(b, 'b1')).toBe(0);
+    await a;
+    // A's 144 queued lists were never asked for; its 6 in flight were aborted.
+    expect(listsOf().filter(p => !p.includes('/namespaces/b1/'))).toHaveLength(MAX_IN_FLIGHT);
+    expect(api.aborted).toBe(MAX_IN_FLIGHT);
+  });
+
+  it(`a request that never answers frees its slot after ${REQUEST_TIMEOUT_MS / 1000} s, is "Not checked" with the reason, and a later check runs`, async () => {
+    vi.useFakeTimers();
+    try {
+      expect(REQUEST_TIMEOUT_MS).toBe(30_000);
+      // Check A: six lists in n2 that never settle, whatever their signal does: all six slots held.
+      api.hang = p => (p.includes('/namespaces/n2/') ? 'stuck' : null);
+      const six = Array.from({ length: MAX_IN_FLIGHT }, (_, i) => row(`example.com/v1/Widget${i}`, `w${i}`, 'n2'));
+      const a = findObjectConflicts(six, ns => ns, new Set(['n2']));
+      await settle();
+      // Check B waits for a slot: its list is not asked for yet.
+      const b = findObjectConflicts([row('v1/ConfigMap', 'settings', 'shop')], () => 'shop-restored', new Set(['shop-restored']));
+      await settle();
+      expect(api.paths).not.toContain('/api/v1/namespaces/shop-restored/configmaps');
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      const [ra, rb] = await Promise.all([a, b]);
+      expect(rb.checked).toBe(1);
+      expect(foundIn(rb, 'shop-restored')).toBe(0);
+      expect(ra.checked).toBe(0);
+      expect(ra.unknown).toHaveLength(MAX_IN_FLIGHT);
+      expect(ra.unknown[0]).toMatch(/^Widget\d in n2: no answer in 30 s$/);
+      expect(ra.unchecked).toEqual(['n2']);
+      expect(foundIn(ra, 'n2')).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cluster-wide kinds past their 30 lists: never "None of them exists now"', async () => {

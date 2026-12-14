@@ -18,10 +18,16 @@ type Init = {
   json?: boolean;
   query?: Record<string, string>;
   timeout?: number;
+  /**
+   * Aborts the request. Headlamp's clusterRequest lays the caller's options over its own, so this
+   * signal replaces the one of its timeout (DEFAULT_TIMEOUT, 2 minutes): the caller bounds the
+   * request itself. An aborted request rejects with status 408 ("Request timed-out").
+   */
+  signal?: AbortSignal;
 };
 
 export async function kreq<T = any>(path: string, init: Init = {}): Promise<T> {
-  const { method = 'GET', body, contentType = 'application/json', json = true, query, timeout } = init;
+  const { method = 'GET', body, contentType = 'application/json', json = true, query, timeout, signal } = init;
   // Some subresources answer 406 to a strict "Accept: application/json":
   // stay lenient.
   const headers: Record<string, string> = { Accept: json ? 'application/json, */*' : '*/*' };
@@ -36,6 +42,7 @@ export async function kreq<T = any>(path: string, init: Init = {}): Promise<T> {
       isJSON: json,
       autoLogoutOnAuthError: false,
       ...(timeout ? { timeout } : {}),
+      ...(signal ? { signal } : {}),
     } as any,
     query as any
   );
@@ -48,8 +55,8 @@ export async function ktext(path: string, query?: Record<string, string>): Promi
   return res.text();
 }
 
-export function kget<T = any>(path: string, query?: Record<string, string>): Promise<T> {
-  return kreq<T>(path, { query });
+export function kget<T = any>(path: string, query?: Record<string, string>, opts: { signal?: AbortSignal } = {}): Promise<T> {
+  return kreq<T>(path, { query, signal: opts.signal });
 }
 
 export function kpost<T = any>(path: string, body: unknown, query?: Record<string, string>): Promise<T> {

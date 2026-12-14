@@ -12,10 +12,14 @@
  * namespace mapping does not rename them, so they are the originals' own.
  * Not Namespaces (mapped) nor PersistentVolumes (Velero handles each
  * volume by itself). At most 6 requests are in flight, for every check
- * together (a check started again when the mapping changes waits for the
- * same slots), so the API server is not flooded. What was not checked
- * (refused, or past a budget) is said, with how many kinds, and never
- * claimed absent.
+ * together, so the API server is not flooded. A check that is no longer
+ * wanted (the wizard aborts it when the mapping changes) drops its queued
+ * work before it takes a slot, and its lists in flight are aborted. Each
+ * request in a slot has its own AbortSignal and 30 seconds: one that does
+ * not answer frees its slot then and counts as "Not checked", so a hung
+ * request never holds up a later check. What was not checked (refused, no
+ * answer, or past a budget) is said, with how many kinds, and never claimed
+ * absent.
  */
 
 import { kget } from '../../api/client';
@@ -51,22 +55,89 @@ export const MAX_LISTS = 150;
 export const MAX_CLUSTER_LISTS = 30;
 /** Requests (discovery and lists) in flight at most, for every check together. */
 export const MAX_IN_FLIGHT = 6;
+/** How long a request in a slot may take: then it is aborted, its slot freed, and what it was for is "Not checked". */
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 let inFlight = 0;
-const waiting: (() => void)[] = [];
+const waiting: { take: (got: boolean) => void; signal?: AbortSignal }[] = [];
 
-/** Runs `fn` in one of the MAX_IN_FLIGHT slots: one queue for the module, so two checks share it. */
-async function inSlot<T>(fn: () => Promise<T>): Promise<T> {
-  // A slot freed while someone waits is handed over (inFlight stays), else taken here.
-  if (inFlight < MAX_IN_FLIGHT) inFlight++;
-  else await new Promise<void>(resolve => waiting.push(resolve));
+/** A slot was freed: hand it to the next waiter, or give it back. */
+function release(): void {
+  const next = waiting.shift();
+  if (next) next.take(true);
+  else inFlight--;
+}
+
+/**
+ * Takes one of the MAX_IN_FLIGHT slots (one queue for the module, so every
+ * check shares it); false when `signal` aborted first: the work is dropped
+ * without a slot, at once (a waiter leaves the queue when its check is
+ * aborted, so it never takes a slot a later check is waiting for).
+ */
+function takeSlot(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  if (inFlight < MAX_IN_FLIGHT) {
+    inFlight++;
+    return Promise.resolve(true);
+  }
+  return new Promise<boolean>(resolve => {
+    const w = {
+      take: (got: boolean) => {
+        signal?.removeEventListener('abort', drop);
+        resolve(got);
+      },
+      signal,
+    };
+    const drop = () => {
+      const i = waiting.indexOf(w);
+      if (i >= 0) waiting.splice(i, 1);
+      resolve(false);
+    };
+    signal?.addEventListener('abort', drop, { once: true });
+    waiting.push(w);
+  });
+}
+
+/** Runs `fn` in a slot; undefined when the check was aborted before it got one. */
+async function inSlot<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T | undefined> {
+  if (!(await takeSlot(signal))) return undefined;
   try {
     return await fn();
   } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else inFlight--;
+    release();
   }
+}
+
+/** A request that did not answer in REQUEST_TIMEOUT_MS. */
+class NoAnswer extends Error {}
+/** A request of a check that was aborted. */
+class Dropped extends Error {}
+
+/**
+ * One GET with its own AbortSignal: aborted after REQUEST_TIMEOUT_MS
+ * (rejects NoAnswer), or when `cancel` aborts (rejects Dropped). It settles
+ * then even if the request itself never does, so its slot is freed.
+ */
+function bounded<T>(path: string, cancel?: AbortSignal): Promise<T> {
+  const ctl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onCancel: (() => void) | undefined;
+  const stop = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ctl.abort();
+      reject(new NoAnswer());
+    }, REQUEST_TIMEOUT_MS);
+    onCancel = () => {
+      ctl.abort();
+      reject(new Dropped());
+    };
+    if (cancel?.aborted) onCancel();
+    else cancel?.addEventListener('abort', onCancel, { once: true });
+  });
+  return Promise.race([kget<T>(path, undefined, { signal: ctl.signal }), stop]).finally(() => {
+    clearTimeout(timer);
+    if (onCancel) cancel?.removeEventListener('abort', onCancel);
+  });
 }
 
 /** "apps/v1/Deployment" → its API path and the kind. */
@@ -79,11 +150,16 @@ type Kinds = Map<string, { plural: string; namespaced: boolean }>;
 
 const discovery = new Map<string, Promise<Kinds | null>>();
 
-/** The kinds a group version serves; null when discovery did not answer (not cached: asked again next time). */
+/**
+ * The kinds a group version serves; null when discovery did not answer (not
+ * cached: asked again next time). Shared by every check, so only its own
+ * timeout aborts it, never a check that is replaced (its successor may be
+ * waiting for the same answer).
+ */
 function kindsOf(gv: string): Promise<Kinds | null> {
   let p = discovery.get(gv);
   if (!p) {
-    p = kget<{ resources?: { name: string; kind: string; namespaced: boolean }[] }>(gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`).then(
+    p = bounded<{ resources?: { name: string; kind: string; namespaced: boolean }[] }>(gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`).then(
       r => new Map((r.resources ?? []).filter(x => !x.name.includes('/')).map(x => [x.kind, { plural: x.name, namespaced: x.namespaced }])),
       (e: { status?: number }) => {
         discovery.delete(gv);
@@ -106,8 +182,17 @@ const CLUSTER_SKIPPED = new Set(['v1/Namespace', 'v1/PersistentVolume']);
  * `targetOf` maps a source namespace to where it is restored (null: not
  * restored). `clusterScoped`: also the backup's cluster-wide objects (off
  * when the restore leaves them out: includeClusterResources false).
+ * `signal`: aborted when the check is no longer wanted; its queued work is
+ * dropped and its lists in flight aborted (the report then is partial, and
+ * not meant to be shown).
  */
-export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: string) => string | null, existingNamespaces: Set<string>, opts: { clusterScoped?: boolean } = {}): Promise<ConflictReport> {
+export async function findObjectConflicts(
+  rows: ResourceRow[],
+  targetOf: (ns: string) => string | null,
+  existingNamespaces: Set<string>,
+  opts: { clusterScoped?: boolean; signal?: AbortSignal } = {}
+): Promise<ConflictReport> {
+  const signal = opts.signal;
   const groups = new Map<string, { gvk: string; namespace: string; names: Set<string> }>();
   // Every existing namespace the mapping restores into, also one the backup holds no namespaced object of
   // (only its Namespace object): the report answers for these, and only these.
@@ -156,9 +241,10 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
   }
   await Promise.all(
     work.map(g =>
-      inSlot(async () => {
+      inSlot(signal, async () => {
         const { gv, kind } = split(g.gvk);
         const served = await kindsOf(gv);
+        if (signal?.aborted) return;
         if (!served) {
           unchecked.add(g.namespace);
           report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: the cluster did not say whether it serves ${gv}`);
@@ -173,14 +259,16 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
         const base = gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`;
         const path = g.namespace ? `${base}/namespaces/${encodeURIComponent(g.namespace)}/${info.plural}` : `${base}/${info.plural}`;
         try {
-          const list = await kget<{ items?: Obj[] }>(path);
+          const list = await bounded<{ items?: Obj[] }>(path, signal);
           report.checked++;
           const found = (list.items ?? []).map(o => o.metadata.name).filter(n => g.names.has(n));
           if (found.length) report.conflicts.push({ gvk: g.gvk, kind, namespace: g.namespace, names: found.sort() });
         } catch (e) {
+          if (e instanceof Dropped) return;
           const status = (e as { status?: number }).status;
           unchecked.add(g.namespace);
-          report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: ${status === 403 ? 'your role cannot list them' : 'could not be listed'}`);
+          const why = e instanceof NoAnswer ? `no answer in ${REQUEST_TIMEOUT_MS / 1000} s` : status === 403 ? 'your role cannot list them' : 'could not be listed';
+          report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: ${why}`);
         }
       })
     )

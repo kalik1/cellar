@@ -335,9 +335,12 @@ plugin/
   their names whatever the mapping) unless the restore leaves them out:
   at most 150 lists in the target namespaces (a whole-cluster restore on
   the devlab needs 107) and, on their own budget, 30 cluster-wide kinds,
-  with at most 6 requests in flight for every check together. What the
-  role cannot list, and the kinds past a budget (with their number), are
-  said ("Not checked"), never claimed absent. A check answers for the
+  with at most 6 requests in flight for every check together. A check the
+  mapping replaced drops its queued lists before they take a slot (its
+  lists in flight are aborted), and a request that does not answer in 30
+  seconds frees its slot and is "Not checked" ("no answer in 30 s"). What
+  the role cannot list, and the kinds past a budget (with their number),
+  are said ("Not checked"), never claimed absent. A check answers for the
   target namespaces of the mapping it ran for only: a changed mapping
   clears it while the next check runs, so a new target never reads "none
   of these objects are there" from an older report.

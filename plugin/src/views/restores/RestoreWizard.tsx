@@ -119,9 +119,11 @@ export function RestoreWizard({ query }: ViewProps) {
       return;
     }
     let alive = true;
+    // Replaced by the next check (or the page left): its queued lists are dropped and those in flight aborted.
+    const stop = new AbortController();
     setChecking(true);
     const map = new Map(rows.map(r => [r.source, r.restored ? r.target : null]));
-    findObjectConflicts(resourceRows(resourceListOf(list.data.json)), ns => map.get(ns) ?? null, new Set(clusterNs), { clusterScoped }).then(
+    findObjectConflicts(resourceRows(resourceListOf(list.data.json)), ns => map.get(ns) ?? null, new Set(clusterNs), { clusterScoped, signal: stop.signal }).then(
       r => {
         if (!alive) return;
         setReport(r);
@@ -131,6 +133,7 @@ export function RestoreWizard({ query }: ViewProps) {
     );
     return () => {
       alive = false;
+      stop.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig]);
