@@ -79,9 +79,10 @@ export function DataTable<T>({
   const [showAll, setShowAll] = React.useState(false);
   const visible = showAll || sorted.length <= pageSize ? sorted : sorted.slice(0, pageSize);
   const sel = selected ?? new Set<string>();
-  const allKeys = sorted.map(rowKey);
-  const allOn = allKeys.length > 0 && allKeys.every(k => sel.has(k));
-  const someOn = allKeys.some(k => sel.has(k));
+  // "Select all" selects the rows shown, never rows past "Show all" that nobody sees.
+  const shownKeys = visible.map(rowKey);
+  const allOn = shownKeys.length > 0 && shownKeys.every(k => sel.has(k));
+  const someOn = shownKeys.some(k => sel.has(k));
   const toggle = (k: string) => {
     const next = new Set(sel);
     if (next.has(k)) next.delete(k);
@@ -113,8 +114,8 @@ export function DataTable<T>({
                   size="small"
                   checked={allOn}
                   indeterminate={!allOn && someOn}
-                  onChange={() => onSelectedChange?.(allOn ? new Set() : new Set(allKeys))}
-                  inputProps={{ 'aria-label': 'Select all' }}
+                  onChange={() => onSelectedChange?.(allOn ? new Set() : new Set(shownKeys))}
+                  inputProps={{ 'aria-label': visible.length < sorted.length ? `Select the ${visible.length} rows shown` : 'Select all' }}
                 />
               </Box>
             )}
