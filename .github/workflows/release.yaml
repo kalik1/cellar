@@ -8,7 +8,8 @@ name: Release
 #    its sha256, its artifacthub-pkg.yml, and the roles for distributions
 #    (cellar-cluster.yaml: .github/scripts/cluster-bundles.sh);
 # 4. the Artifact Hub metadata committed to main under
-#    artifacthub/cellar-headlamp-plugin/<version>/.
+#    artifacthub/cellar-headlamp-plugin/<version>/, by a job of its own
+#    (artifacthub) in a fresh checkout where no npm, node or build ran.
 #
 # A tag whose version has a suffix (v<version>-rc.1: any "-") is a release
 # candidate: the same image and assets, as a GitHub pre-release that never
@@ -139,17 +140,21 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   release:
-    name: GitHub Release and Artifact Hub metadata
+    name: GitHub Release
     needs: [version, ci, image]
     runs-on: ubuntu-latest
+    # contents: write for `gh release create`, the last step.
     permissions:
       contents: write
+    outputs:
+      # artifacthub-pkg.yml, base64: the artifacthub job commits it to main.
+      artifacthub_pkg: ${{ steps.meta.outputs.pkg }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
       PRERELEASE: ${{ needs.version.outputs.prerelease }}
     steps:
       # No token in .git/config while npm ci, the build and packaging run:
-      # only the last step, which pushes to main, gets it.
+      # only the GitHub Release step gets it. Nothing here pushes to git.
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,13 +176,14 @@ jobs:
           npm run package
 
       - name: Checksum and Artifact Hub metadata
+        id: meta
         run: |
           TARBALL="plugin/${PACKAGE_NAME}-${VERSION}.tar.gz"
           META="artifacthub/${PACKAGE_NAME}/${VERSION}"
           .github/scripts/artifacthub-pkg.sh "${VERSION}" "${TARBALL}" "${META}"
-          cp README.md "${META}/README.md"
           (cd plugin && sha256sum "${PACKAGE_NAME}-${VERSION}.tar.gz" > "${PACKAGE_NAME}-${VERSION}.tar.gz.sha256")
           cat "${META}/artifacthub-pkg.yml"
+          echo "pkg=$(base64 -w0 "${META}/artifacthub-pkg.yml")" >> "$GITHUB_OUTPUT"
 
       - name: Cluster bundle
         run: .github/scripts/cluster-bundles.sh "${RUNNER_TEMP}/bundles"
@@ -200,18 +206,46 @@ jobs:
             --verify-tag --generate-notes --title "Cellar ${VERSION}" \
             --notes "Image: \`${IMAGE_NAME}:${VERSION}\` (linux/amd64, linux/arm64)."
 
-      # Artifact Hub lists releases only: nothing on main for a candidate.
+
+  # The Artifact Hub metadata on main, in a job of its own: the release job
+  # ran npm ci and the build, which could plant git hooks or .git/config
+  # entries in its workspace. Here a fresh checkout, no npm, node or build,
+  # and git never runs a hook. The metadata comes from the release job's
+  # output (through env, never into the script's text), README.md from the
+  # tag.
+  artifacthub:
+    name: Artifact Hub metadata on main
+    needs: [version, release]
+    # Artifact Hub lists releases only: nothing on main for a candidate.
+    if: needs.version.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    # contents: write for the push to main.
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Commit the Artifact Hub metadata to main
-        if: needs.version.outputs.prerelease != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PKG_YML: ${{ needs.release.outputs.artifacthub_pkg }}
         run: |
-          # The token is given here only, never stored in .git/config.
+          # The token is given here only, never stored in .git/config; no git hook runs.
           REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch "${REMOTE}" main
-          git checkout -B main FETCH_HEAD
-          git add "artifacthub/${PACKAGE_NAME}/${VERSION}"
-          git commit -m "chore(release): Artifact Hub metadata for ${GITHUB_REF_NAME}"
-          git push "${REMOTE}" HEAD:main
+          META="artifacthub/${PACKAGE_NAME}/${VERSION}"
+          git -c core.hooksPath=/dev/null fetch --depth=1 "${REMOTE}" main
+          git -c core.hooksPath=/dev/null checkout -B main FETCH_HEAD
+          mkdir -p "${META}"
+          printf '%s' "${PKG_YML}" | base64 -d > "${META}/artifacthub-pkg.yml"
+          [ -s "${META}/artifacthub-pkg.yml" ] || { echo "::error::no Artifact Hub metadata from the release job"; exit 1; }
+          git -c core.hooksPath=/dev/null show "${GITHUB_SHA}:README.md" > "${META}/README.md"
+          cat "${META}/artifacthub-pkg.yml"
+          git -c core.hooksPath=/dev/null add "${META}"
+          git -c core.hooksPath=/dev/null -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(release): Artifact Hub metadata for ${GITHUB_REF_NAME}"
+          git -c core.hooksPath=/dev/null push "${REMOTE}" HEAD:main
