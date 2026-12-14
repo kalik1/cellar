@@ -113,6 +113,17 @@ export function bandButton(t: CellarTokens) {
   };
 }
 
+/** The band's one filled button (Back up now, Restore…, New protection plan): light on the vault, readable when disabled. */
+export function bandPrimaryButton(t: CellarTokens) {
+  return {
+    background: t.vaultText,
+    color: t.vault,
+    '&:hover': { background: '#FFFFFF' },
+    '&.Mui-disabled': { background: `${t.vaultText}33`, color: `${t.vaultText}99` },
+    '&:focus-visible': { outline: `2px solid ${t.vaultText}`, outlineOffset: 2 },
+  };
+}
+
 /** The visible keyboard focus every interactive element gets. */
 export function focusRing(t: CellarTokens, offset = 2) {
   return { '&:focus-visible': { outline: `2px solid ${t.focus}`, outlineOffset: offset } };

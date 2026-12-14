@@ -15,6 +15,7 @@ import { Band, LinkAction } from '../../ui/kit';
 import { Glyph } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
 import { BACKUP_REASON } from '../../ui/reasons';
+import { bandPrimaryButton } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from './useWindow';
 
@@ -53,10 +54,12 @@ export function OverviewBand({ now }: { now: number }) {
               variant="contained"
               icon="mdi:archive-arrow-down-outline"
               reason={v.permissions.createBackup === false ? BACKUP_REASON : null}
-              sx={{ mr: 'auto', background: t.vaultText, color: t.vault, '&:hover': { background: '#FFFFFF' }, '&:focus-visible': { outline: `2px solid ${t.vaultText}`, outlineOffset: 2 } }}
+              sx={bandPrimaryButton(t)}
             >
               Back up now
             </LinkAction>
+            {/* A spacer, not a margin on the button: a disabled button sits in a tooltip wrapper. */}
+            <Box sx={{ flex: 1 }} />
             <BandToggle<RackGroup>
               label="Rows"
               value={settings.rackGroup}

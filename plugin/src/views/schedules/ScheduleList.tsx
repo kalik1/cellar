@@ -22,7 +22,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Empty, LinkAction, Mono, Page, Panel, RLink } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { WHERE_TONE } from '../../ui/Place';
-import { bandButton } from '../../ui/tokens';
+import { bandButton, bandPrimaryButton } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { manageReason, newPlanHref, newScheduleHref, planHref, scheduleLink } from './actions';
 import { WeekClockBand } from './WeekClock';
@@ -182,7 +182,7 @@ export function ScheduleList() {
                 variant="contained"
                 icon="mdi:calendar-clock"
                 reason={reason}
-                sx={{ background: t.vaultText, color: t.vault, '&:hover': { background: '#FFFFFF' }, '&:focus-visible': { outline: `2px solid ${t.vaultText}`, outlineOffset: 2 } }}
+                sx={bandPrimaryButton(t)}
               >
                 New protection plan
               </LinkAction>

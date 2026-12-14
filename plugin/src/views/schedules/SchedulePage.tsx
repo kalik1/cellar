@@ -34,7 +34,7 @@ import { Glyph, StateLabel } from '../../ui/Mark';
 import { WHERE_TONE } from '../../ui/Place';
 import { BandToggle, RackView } from '../../ui/Rack';
 import { RESTORE_REASON } from '../../ui/reasons';
-import { bandButton, STATE } from '../../ui/tokens';
+import { bandButton, bandPrimaryButton, STATE } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { backUpNowReason, deleteSchedule, manageReason, pauseSchedule, planHref, resumeSchedule, scheduleLink } from './actions';
 import { ScheduleMissing } from './ScheduleForm';
@@ -107,7 +107,7 @@ function ScheduleBand({ s, now }: { s: Schedule; now: number }) {
             variant="contained"
             icon="mdi:archive-arrow-down-outline"
             reason={backUpNowReason(v, s)}
-            sx={{ background: t.vaultText, color: t.vault, '&:hover': { background: '#FFFFFF' }, '&.Mui-disabled': { background: `${t.vaultText}33`, color: `${t.vaultText}99` } }}
+            sx={bandPrimaryButton(t)}
           >
             Back up now
           </LinkAction>

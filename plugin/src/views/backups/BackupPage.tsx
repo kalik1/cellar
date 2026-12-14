@@ -31,7 +31,7 @@ import { Band, Empty, KV, LinkAction, Mono, Page, RLink } from '../../ui/kit';
 import { Glyph } from '../../ui/Mark';
 import { WHERE_TONE } from '../../ui/Place';
 import { RESTORE_REASON } from '../../ui/reasons';
-import { bandButton, STATE, tabular } from '../../ui/tokens';
+import { bandButton, bandPrimaryButton, STATE, tabular } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { artifactContext, deleteBackup, deleteReason, describeBackup, downloadContents, downloadLog, downloadYaml } from './actions';
 import { ContentsTab, HooksTab, LogsTab, OperationsTab, ProblemsTab, VolumesTab, YamlTab } from './tabs';
@@ -179,7 +179,7 @@ function LabelBand({ b, holds }: { b: Backup; holds: { namespace: string; count:
             variant="contained"
             icon="mdi:backup-restore"
             reason={restoreReason}
-            sx={{ background: t.vaultText, color: t.vault, '&:hover': { background: '#FFFFFF' }, '&.Mui-disabled': { background: `${t.vaultText}33`, color: `${t.vaultText}99` } }}
+            sx={bandPrimaryButton(t)}
           >
             Restore…
           </LinkAction>
