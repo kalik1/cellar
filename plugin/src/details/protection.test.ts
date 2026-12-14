@@ -1,4 +1,5 @@
 import { backup, ns, obj, schedule } from '../model/testing';
+import { NO_LISTS, vmRows } from '../model/vms';
 import { protectionOf } from './protection';
 
 describe('protectionOf (details sections)', () => {
@@ -63,5 +64,25 @@ describe('protectionOf (details sections)', () => {
     };
     expect(protectionOf(vm, [made('bare', 0)], [], ns('shop')).last).toBeUndefined();
     expect(protectionOf(vm, [made('disks', 1)], [], ns('shop')).last?.metadata.name).toBe('disks');
+  });
+
+  it('a VM backup with file copies: the details section and the VM list say the same', () => {
+    const vm = obj('VirtualMachine', 'vm1', { apiVersion: 'kubevirt.io/v1', metadata: { name: 'vm1', namespace: 'shop' }, spec: { template: { spec: { volumes: [{ name: 'd', persistentVolumeClaim: { claimName: 'vm1-disk' } }] } } } });
+    const forVm = { 'cellar.magesgate.com/vm': 'vm1', 'cellar.magesgate.com/vm-namespace': 'shop' };
+    // File copy leaves no count in the status; Velero writes the server's default into the spec when it starts.
+    const fsb = backup('vm1-fsb', { at: '2026-12-14T04:00:00Z', ns: ['shop'], labels: forVm, spec: { defaultVolumesToFsBackup: true, snapshotMoveData: false } });
+    const none = backup('vm1-none', { at: '2026-12-14T05:00:00Z', ns: ['shop'], labels: forVm, spec: { defaultVolumesToFsBackup: false, snapshotMoveData: false } });
+    const pvb = (b: string) => obj('PodVolumeBackup', `${b}-x`, { metadata: { name: `${b}-x`, namespace: 'velero', labels: { 'velero.io/backup-name': b } } });
+    const both = (sources: typeof NO_LISTS) => {
+      const list = vmRows({ vms: [vm], vmis: [], backups: [fsb, none], schedules: [], namespaces: [ns('shop')], sourcesOf: () => sources })[0].last?.metadata.name;
+      const details = protectionOf(vm, [fsb, none], [], ns('shop'), () => sources).last?.metadata.name;
+      return { list, details };
+    };
+    // The lists read: what the PodVolumeBackups say.
+    expect(both({ dataUploads: [], podVolumeBackups: [pvb('vm1-fsb')] })).toEqual({ list: 'vm1-fsb', details: 'vm1-fsb' });
+    expect(both({ dataUploads: [], podVolumeBackups: [pvb('vm1-none')] })).toEqual({ list: 'vm1-none', details: 'vm1-none' });
+    expect(both({ dataUploads: [], podVolumeBackups: [] })).toEqual({ list: undefined, details: undefined });
+    // Not read (forbidden, or not yet): a backup that asked for file copy holds the disks; one that did not, not.
+    expect(both(NO_LISTS)).toEqual({ list: 'vm1-fsb', details: 'vm1-fsb' });
   });
 });

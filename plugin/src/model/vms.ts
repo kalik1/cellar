@@ -30,7 +30,7 @@
  *   resource policy ConfigMap.
  */
 
-import { VolumeCounts,volumeCounts } from './durability';
+import { volumeCounts, VolumeSources } from './durability';
 import { labelValue } from './names';
 import { isRestorable } from './phase';
 import { POLICY_VERSION } from './policies';
@@ -97,6 +97,9 @@ export function vmCoverage(spec: BackupSpec | undefined, labels: Record<string, 
   return 'all';
 }
 
+/** No transfer list at hand: a backup's volumes are counted from its status. */
+export const NO_LISTS: VolumeSources = { dataUploads: null, podVolumeBackups: null };
+
 /**
  * Whether a backup that covers a VM holds its disks, which is what makes it
  * the VM's recovery point. A backup of its whole namespace holds its claims.
@@ -105,15 +108,27 @@ export function vmCoverage(spec: BackupSpec | undefined, labels: Record<string, 
  * KubeVirt plugin adds the VM's claims; without it Velero saves the
  * VirtualMachine object only (seen on 1.19.0). A VM without a claim has no
  * disk to hold. Part of a namespace (filters) may miss the VM: never.
+ *
+ * File copies leave no count in a backup's status, only PodVolumeBackups.
+ * Without that list (the role cannot read it, or it is not read yet) a
+ * backup made for the VM that asked for file copy holds them:
+ * spec.defaultVolumesToFsBackup, which Velero fills in from its server flag
+ * when it starts the backup (backup_controller.go:450), so the server's
+ * default is in it too. One rule for the VM list and the details section.
  */
-export function vmDisksHeld(cover: VmCover, vm: Obj, counts: VolumeCounts | null): boolean {
+export function vmDisksHeld(cover: VmCover, vm: Obj, b: Backup | null, sources: VolumeSources = NO_LISTS): boolean {
   if (cover === 'part') return false;
   if (cover === 'all' || !vmClaims(vm).length) return true;
-  return !!counts && counts.copied + counts.files + counts.snapshots + counts.native > 0;
+  if (!b) return false;
+  const c = volumeCounts(b, sources);
+  if (c.copied + c.files + c.snapshots + c.native > 0) return true;
+  return !sources.podVolumeBackups && b.spec?.defaultVolumesToFsBackup === true;
 }
 
-/** A backup's volume counts from its status alone (no DataUpload or PodVolumeBackup list at hand). */
-export const statusCounts = (b: Backup): VolumeCounts => volumeCounts(b, { dataUploads: null, podVolumeBackups: null });
+/** The backups labelled for this VM (made by Back up this VM, or by a schedule for it), newest first. */
+export function vmMadeBackups(vm: Obj, backups: Backup[]): Backup[] {
+  return backups.filter(b => vmCoverage(b.spec, b.metadata.labels, vm, null) === 'vm').sort((a, b) => backupTime(b) - backupTime(a));
+}
 
 export interface VmRow {
   vm: Obj;
@@ -137,8 +152,9 @@ export interface VmRow {
   excluded: 'object' | 'namespace' | null;
 }
 
-export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; schedules: Schedule[]; namespaces: Obj[]; kubevirtCr?: Obj | null; volumesOf?: (b: Backup) => VolumeCounts }): VmRow[] {
-  const volumesOf = input.volumesOf ?? statusCounts;
+/** `sourcesOf`: the DataUpload and PodVolumeBackup lists for a backup's volumes (NO_LISTS when not read). */
+export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; schedules: Schedule[]; namespaces: Obj[]; kubevirtCr?: Obj | null; sourcesOf?: (b: Backup) => VolumeSources }): VmRow[] {
+  const sourcesOf = input.sourcesOf ?? (() => NO_LISTS);
   return [...input.vms]
     .sort((a, b) => `${a.metadata.namespace}/${a.metadata.name}`.localeCompare(`${b.metadata.namespace}/${b.metadata.name}`))
     .map(vm => {
@@ -160,7 +176,7 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
         .filter(b => !madeBefore(b, vm))
         .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, null) }))
         .filter((x): x is { backup: Backup; cover: VmCover } => !!x.cover)
-        .map(x => ({ ...x, disks: vmDisksHeld(x.cover, vm, volumesOf(x.backup)) }))
+        .map(x => ({ ...x, disks: vmDisksHeld(x.cover, vm, x.backup, sourcesOf(x.backup)) }))
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));
       const last = backups.find(x => x.disks && isRestorable(x.backup))?.backup;
       const objectOnly = backups.find(x => x.cover === 'vm' && !x.disks && isRestorable(x.backup) && (!last || backupTime(x.backup) > backupTime(last)))?.backup;

@@ -120,8 +120,8 @@ describe('virtual machines', () => {
   it('a backup is the VM\'s recovery point only when it holds its disks (no KubeVirt plugin: the VM object only)', () => {
     expect(vmDisksHeld('all', vm('db'), null)).toBe(true);
     expect(vmDisksHeld('part', vm('db'), null)).toBe(false);
-    expect(vmDisksHeld('vm', vm('db'), { copied: 0, files: 0, snapshots: 0, native: 0, estimated: false })).toBe(false);
-    expect(vmDisksHeld('vm', vm('db'), { copied: 2, files: 0, snapshots: 0, native: 0, estimated: false })).toBe(true);
+    expect(vmDisksHeld('vm', vm('db'), vmMade('bare', '2026-12-14T01:00:00Z', 0))).toBe(false);
+    expect(vmDisksHeld('vm', vm('db'), vmMade('snaps', '2026-12-14T01:00:00Z', 2))).toBe(true);
     expect(vmDisksHeld('vm', vm('db', { volumes: [{ name: 'ci', cloudInitNoCloud: {} }] }), null)).toBe(true);
     const rows = vmRows({
       vms: [vm('db')],

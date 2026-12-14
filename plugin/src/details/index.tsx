@@ -8,7 +8,9 @@
  * These pages are outside Cellar's app (no useVelero(), no dialog host):
  * the section asks discovery whether velero.io is served, lists Backups,
  * Schedules and storage locations of every namespace itself (as the
- * app-bar badge does), and only links; every write happens in Cellar.
+ * app-bar badge does), and only links; every write happens in Cellar. On
+ * a VM it also lists the PodVolumeBackups and DataUploads of the backups
+ * made for the VM (by label), as the VM list counts its disks from them.
  */
 
 import { CommonComponents, K8s, registerDetailsViewSection } from '@kinvolk/headlamp-plugin/lib';
@@ -16,12 +18,14 @@ import Box from '@mui/material/Box';
 import React from 'react';
 import { currentCluster } from '../api/client';
 import { useApiGroupServed } from '../api/discovery';
-import { Backup as BackupClass, BackupStorageLocation, Schedule as ScheduleClass } from '../api/resources';
-import { locationPlace, WHERE_MEANING, WHERE_WORDS } from '../model/durability';
+import { Backup as BackupClass, BackupStorageLocation, DataUpload, PodVolumeBackup, Schedule as ScheduleClass } from '../api/resources';
+import { locationPlace, VolumeSources, WHERE_MEANING, WHERE_WORDS } from '../model/durability';
 import { relative } from '../model/format';
+import { labelValue } from '../model/names';
 import { backupPhase } from '../model/phase';
 import { backupTime } from '../model/runs';
-import { Backup, Obj, Schedule } from '../model/types';
+import { Backup, LABELS, Obj, Schedule } from '../model/types';
+import { NO_LISTS, vmMadeBackups } from '../model/vms';
 import { METHOD_WORDS } from '../model/volumes';
 import { backupHref, hrefFor, newBackupHref, restoreFromHref } from '../shell/nav';
 import { LinkAction, Mono, RLink } from '../ui/kit';
@@ -48,7 +52,6 @@ function templateMethod(s: Schedule): string {
 }
 
 function BackupsSection({ obj }: { obj: Obj }) {
-  const t = useTokens();
   const backups = items((BackupClass as any).useList({ refetchInterval: 60_000 })) as Backup[] | null;
   const schedules = items((ScheduleClass as any).useList({ refetchInterval: 60_000 })) as Schedule[] | null;
   const locations = items((BackupStorageLocation as any).useList({ refetchInterval: 120_000 }));
@@ -57,7 +60,39 @@ function BackupsSection({ obj }: { obj: Obj }) {
   const nsList = items((K8s.ResourceClasses as any).Namespace.useList({ fieldSelector: `metadata.name=${nsName || '-'}`, refetchInterval: 120_000 }));
   if (!backups || !schedules) return null;
   const nsObj = nsName ? nsList?.find(n => n.metadata.name === nsName) ?? null : null;
-  const p = protectionOf(obj, backups, schedules, nsObj);
+  const data = { obj, backups, schedules, locations, nsObj };
+  // A backup made for the VM holds its disks when it saved volumes: the VM list reads that from the
+  // transfer lists, so this section reads them too, for the VM's own newest backups only.
+  const made = obj.kind === 'VirtualMachine' ? vmMadeBackups(obj, backups).slice(0, MAX_LISTED) : [];
+  if (made.length) return <VmTransfers key={made.map(b => b.metadata.name).join(',')} names={made.map(b => b.metadata.name)} data={data} />;
+  return <SectionBody {...data} sourcesOf={() => NO_LISTS} />;
+}
+
+/** The newest backups made for a VM whose transfers the section reads (one label selector). */
+const MAX_LISTED = 40;
+
+/** The PodVolumeBackups and DataUploads of the backups `names` (velero.io/backup-name), read with cellar-viewer's list right. */
+function VmTransfers({ names, data }: { names: string[]; data: SectionData }) {
+  const labelSelector = `${LABELS.backupName} in (${names.map(labelValue).join(',')})`;
+  const pvbs = items((PodVolumeBackup as any).useList({ labelSelector, refetchInterval: 120_000 }));
+  const ups = items((DataUpload as any).useList({ labelSelector, refetchInterval: 120_000 }));
+  const listed = new Set(names);
+  // A list that failed or is not read yet is null: the rule falls back to the backup's spec (vmDisksHeld).
+  const sourcesOf = (b: Backup): VolumeSources => (listed.has(b.metadata.name) ? { dataUploads: ups, podVolumeBackups: pvbs } : NO_LISTS);
+  return <SectionBody {...data} sourcesOf={sourcesOf} />;
+}
+
+interface SectionData {
+  obj: Obj;
+  backups: Backup[];
+  schedules: Schedule[];
+  locations: Obj[] | null;
+  nsObj: Obj | null;
+}
+
+function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: SectionData & { sourcesOf: (b: Backup) => VolumeSources }) {
+  const t = useTokens();
+  const p = protectionOf(obj, backups, schedules, nsObj, sourcesOf);
   const loc = p.last ? locations?.find(l => l.metadata.name === p.last?.spec?.storageLocation && l.metadata.namespace === p.last?.metadata.namespace) : undefined;
   const place = loc ? locationPlace(loc, { services: [], ingresses: [], nodes: [] }, loc.metadata.namespace ?? '') : null;
   const onlySnap = p.last && p.last.spec?.snapshotMoveData === false && p.last.spec?.snapshotVolumes !== false && !p.last.spec?.defaultVolumesToFsBackup;

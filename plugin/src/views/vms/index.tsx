@@ -18,7 +18,6 @@ import Typography from '@mui/material/Typography';
 import React from 'react';
 import { useNow, usePlaces, useVolumeWorld } from '../../api/derived';
 import { readItems, useListState, usePods, useVelero } from '../../api/velero';
-import { volumeCounts } from '../../model/durability';
 import { relative } from '../../model/format';
 import { backupPhase } from '../../model/phase';
 import { FUTURE_MS, RackWindow, WINDOW_MS } from '../../model/rack';
@@ -60,7 +59,7 @@ export function useVmRows(): { rows: VmRow[]; loaded: boolean } {
         backups: v.backups.items,
         schedules: v.schedules.items,
         namespaces: v.namespaces.items,
-        volumesOf: b => volumeCounts(b, { dataUploads: ups, podVolumeBackups: pvbs }),
+        sourcesOf: () => ({ dataUploads: ups, podVolumeBackups: pvbs }),
       }),
     [v.vms.items, vmiItems, v.backups.items, v.schedules.items, v.namespaces.items, ups, pvbs]
   );

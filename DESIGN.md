@@ -309,7 +309,9 @@ plugin/
 - Without kubevirt-velero-plugin a backup made for one VM holds the
   VirtualMachine object only: it is not the VM's recovery point (one rule,
   `vmDisksHeld`, for the VM list, its rack and the details section: a
-  recovery point holds the VM's disks), and Back up this VM backs up the
+  recovery point holds the VM's disks; both read the PodVolumeBackups and
+  DataUploads, and without them a backup that asked for file copy counts,
+  as the status keeps no file copy count), and Back up this VM backs up the
   namespace instead. "A restore may import a DataVolume again" is read
   from KubeVirt's code, not verified here (no CDI on the devlab).
   A VM Velero leaves out (`velero.io/exclude-from-backup=true` on it or its

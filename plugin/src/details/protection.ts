@@ -4,11 +4,12 @@
  * whole (its namespace, or a backup made for the VM).
  */
 
+import { VolumeSources } from '../model/durability';
 import { isRestorable } from '../model/phase';
 import { backupTime } from '../model/runs';
 import { coverage, excludedBy, madeBefore } from '../model/scope';
 import { Backup, Obj, Schedule } from '../model/types';
-import { statusCounts, vmCoverage, vmDisksHeld } from '../model/vms';
+import { NO_LISTS, vmCoverage, vmDisksHeld } from '../model/vms';
 
 /**
  * What protects an object: schedules and backups that cover it (namespace,
@@ -16,13 +17,15 @@ import { statusCounts, vmCoverage, vmDisksHeld } from '../model/vms';
  * labels count too. A PVC or a namespace Velero leaves out (excludedBy)
  * has none. A VM Velero leaves out gets no credit for schedules, and keeps
  * its older backups and its last recovery point (the same rule as the VM
- * list, model/vms.ts).
+ * list, model/vms.ts). `sourcesOf`: the transfer lists for a backup's
+ * volumes, as the VM list has them (NO_LISTS when not read).
  */
 export function protectionOf(
   obj: Obj,
   backups: Backup[],
   schedules: Schedule[],
-  nsObj?: Obj | null
+  nsObj?: Obj | null,
+  sourcesOf: (b: Backup) => VolumeSources = () => NO_LISTS
 ): { schedules: { s: Schedule; part: boolean; paused: boolean }[]; last?: Backup; ns: string; excluded: 'object' | 'namespace' | null } {
   const ns = obj.kind === 'Namespace' ? obj.metadata.name : obj.metadata.namespace ?? '';
   const space = obj.kind === 'Namespace' ? obj : nsObj ?? null;
@@ -34,7 +37,7 @@ export function protectionOf(
       const c = vmCoverage(spec, labels, obj, b ? null : space);
       if (c === null) return null;
       // A backup is the VM's recovery point only when it holds its disks (the same rule as the VM list).
-      return c === 'part' || (b && !vmDisksHeld(c, obj, statusCounts(b))) ? 'part' : 'all';
+      return c === 'part' || (b && !vmDisksHeld(c, obj, b, sourcesOf(b))) ? 'part' : 'all';
     }
     const c = coverage(spec, ns, space);
     return c === 'none' ? null : c;
