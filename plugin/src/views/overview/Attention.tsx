@@ -57,12 +57,13 @@ export function Attention({ rack, now }: { rack: Rack; now: number }) {
               <Box sx={{ pt: 0.5 }}>
                 <Glyph tone={a.tone} size={10} />
               </Box>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
+              {/* On a phone the fix goes under the text: beside it, it squeezed the text into a narrow column. */}
+              <Box sx={{ flex: 1, minWidth: { xs: 'calc(100% - 24px)', sm: 0 } }}>
                 <Box sx={{ fontSize: t.type.body, fontWeight: 600 }}>{a.title}</Box>
                 {a.detail && <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 0.25, overflowWrap: 'anywhere', maxWidth: '75ch' }}>{a.detail}</Box>}
               </Box>
               {a.fix && (
-                <LinkAction to={hrefFor(a.fix.view, a.fix.a, a.fix.b, undefined, a.fix.query)} sx={{ flex: 'none' }}>
+                <LinkAction to={hrefFor(a.fix.view, a.fix.a, a.fix.b, undefined, a.fix.query)} sx={{ flex: 'none', ml: { xs: '22px', sm: 0 } }}>
                   {a.fix.label}
                 </LinkAction>
               )}
