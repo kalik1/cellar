@@ -202,7 +202,7 @@ function LabelBand({ b, holds }: { b: Backup; holds: { namespace: string; count:
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) minmax(0, 1fr)' }, gap: { xs: 2, md: 4 }, mt: 2.5 }}>
         <Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Glyph tone={d ? (d.durability === 'survives' ? 'ok' : d.durability === 'unknown' ? 'idle' : WHERE_TONE.inside) : 'idle'} size={11} />
+            <Glyph tone={d ? ({ survives: 'ok', partial: 'warn', inside: WHERE_TONE.inside, unknown: 'idle', nothing: 'err', pending: 'move' } as const)[d.durability] : 'idle'} size={11} />
             <Typography sx={{ fontSize: t.type.section, fontWeight: 600 }}>{d?.headline ?? '…'}</Typography>
           </Box>
           <Typography sx={{ fontSize: t.type.body, color: t.vaultMuted, mt: 0.5, maxWidth: '65ch' }}>{d?.sentence}</Typography>

@@ -80,6 +80,13 @@ describe('volumeCounts and backupDurability', () => {
     expect(d.sentence).toMatch(/2 volumes are snapshots in the cluster's storage only/);
   });
 
+  it('a refused, failed or running backup claims no place', () => {
+    const none = { copied: 0, files: 0, snapshots: 0, native: 0, estimated: false };
+    expect(backupDurability(backup('x', { at: '2026-12-14T02:00:00Z', phase: 'FailedValidation' }), inside, none)).toMatchObject({ durability: 'nothing', headline: 'Nothing was saved' });
+    expect(backupDurability(backup('x', { at: '2026-12-14T02:00:00Z', phase: 'Failed' }), inside, none).durability).toBe('nothing');
+    expect(backupDurability(backup('x', { at: '2026-12-14T02:00:00Z', phase: 'InProgress' }), out, none)).toMatchObject({ durability: 'pending', headline: 'Not finished yet' });
+  });
+
   it('a location inside the cluster protects from mistakes only', () => {
     const d = backupDurability(b, inside, { copied: 1, files: 0, snapshots: 0, native: 0, estimated: false });
     expect(d.durability).toBe('inside');

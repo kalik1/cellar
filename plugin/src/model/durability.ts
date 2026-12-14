@@ -24,6 +24,7 @@
  */
 
 import { labelValue } from './names';
+import { isBackupFinal } from './phase';
 import { Backup, BackupStorageLocation, LABELS, Obj } from './types';
 
 export type Where = 'inside' | 'outside' | 'unknown';
@@ -180,7 +181,7 @@ export function volumeCounts(b: Backup, src: VolumeSources): VolumeCounts {
   };
 }
 
-export type Durability = 'survives' | 'partial' | 'inside' | 'unknown';
+export type Durability = 'survives' | 'partial' | 'inside' | 'unknown' | 'nothing' | 'pending';
 
 export interface BackupDurability {
   durability: Durability;
@@ -195,6 +196,20 @@ export interface BackupDurability {
 const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
 
 export function backupDurability(b: Backup, place: LocationPlace, volumes: VolumeCounts): BackupDurability {
+  const phase = b.status?.phase ?? '';
+  // Nothing to restore from: say so, not where it would have lived.
+  if (phase === 'FailedValidation')
+    return { durability: 'nothing', where: place.where, headline: 'Nothing was saved', sentence: 'Velero refused it before starting: there is nothing to restore from it.', volumes };
+  if (phase === 'Failed')
+    return { durability: 'nothing', where: place.where, headline: 'Nothing to restore', sentence: 'It failed: Velero does not restore from a failed backup. Back up again.', volumes };
+  if (!isBackupFinal(b))
+    return {
+      durability: 'pending',
+      where: place.where,
+      headline: 'Not finished yet',
+      sentence: `When it completes it is kept in ${place.reason}${place.where === 'unknown' ? '' : `: ${place.where === 'inside' ? 'inside' : 'outside'} this cluster`}.`,
+      volumes,
+    };
   const kept = volumes.snapshots + volumes.native;
   const out = volumes.copied + volumes.files;
   if (place.where === 'inside')

@@ -38,12 +38,14 @@ export function ArtifactGate({ state, what, children }: { state: ArtifactState; 
   return <>{children(state.data!)}</>;
 }
 
-/** "Read through the storage location" / "Read with the Velero CLI in the server pod". */
+/** "Read through the storage location" / "Read with the Velero CLI in the server pod", and why not the other way. */
 export function ViaNote({ a }: { a: Artifact }) {
   const t = useTokens();
+  const why = (a.others ?? []).map(o => o.text).join(' ');
   return (
-    <Box component="span" sx={{ fontSize: t.type.small, color: t.muted }}>
+    <Box component="span" title={why || undefined} sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '75ch', display: 'inline-block' }}>
       {a.via === 'download' ? 'Read through the storage location.' : 'Read with the Velero CLI in the server pod.'}
+      {why && ` ${a.via === 'download' ? 'Not with the CLI' : 'Not through the storage location'}: ${why}`}
     </Box>
   );
 }

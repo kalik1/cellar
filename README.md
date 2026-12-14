@@ -30,7 +30,7 @@ the Velero feature.
 
 `distribution/rbac.yaml` has four roles. Two Velero rights are
 cluster-admin-equivalent, and the roles are cut around them
-([ADR-0002](docs/adr/0002-roles-cut-around-cluster-admin-rights.md)): a
+([ADR-0002](https://github.com/kalik1/cellar/blob/main/docs/adr/0002-roles-cut-around-cluster-admin-rights.md)): a
 DownloadRequest can fetch a backup's whole contents, every backed-up Secret
 included, and a Restore makes Velero's cluster-admin service account create
 any object anywhere.
@@ -47,7 +47,7 @@ Controls a role does not allow are disabled with the reason.
 ### How Cellar reads logs, results and contents
 
 Velero keeps them in the storage location. Cellar reads them in one of two
-ways ([ADR-0001](docs/adr/0001-two-ways-to-read-backup-files.md)):
+ways ([ADR-0001](https://github.com/kalik1/cellar/blob/main/docs/adr/0001-two-ways-to-read-backup-files.md)):
 
 - through a DownloadRequest, the browser fetching the URL Velero signs: the
   location needs a public address (`publicUrl`) this browser reaches, and
@@ -85,7 +85,7 @@ and as a tarball on each GitHub Release
 ### Headlamp in the cluster (Helm chart)
 
 An initContainer copies the plugin into Headlamp's plugins directory:
-[`distribution/headlamp-values.yaml`](distribution/headlamp-values.yaml).
+[`distribution/headlamp-values.yaml`](https://github.com/kalik1/cellar/blob/main/distribution/headlamp-values.yaml).
 
 ```bash
 helm upgrade --install headlamp headlamp/headlamp --namespace headlamp \
@@ -114,7 +114,7 @@ agent): Cellar shows those read-only with "Managed by k4all — change it in
 the k4all addon". Everything that is a Velero object (locations,
 schedules, backups, restores, policies) is Cellar's. For k4all releases
 without the Velero feature:
-[`distribution/k4all-headlamp-overrides.yaml`](distribution/k4all-headlamp-overrides.yaml).
+[`distribution/k4all-headlamp-overrides.yaml`](https://github.com/kalik1/cellar/blob/main/distribution/k4all-headlamp-overrides.yaml).
 
 ## URLs
 
@@ -152,8 +152,8 @@ against the files, runs CI, pushes the image, and publishes a GitHub
 Release with the tarball, its sha256, its Artifact Hub metadata and
 `cellar-cluster.yaml`.
 
-Design notes: [DESIGN.md](DESIGN.md).
+Design notes: [DESIGN.md](https://github.com/kalik1/cellar/blob/main/DESIGN.md).
 
 ## License
 
-GPL-3.0-only: see [LICENSE](LICENSE).
+GPL-3.0-only: see [LICENSE](https://github.com/kalik1/cellar/blob/main/LICENSE).

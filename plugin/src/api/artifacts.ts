@@ -39,6 +39,8 @@ export interface Artifact {
   json?: any;
   /** The exec path gives describe's JSON, not the file: normalisers take either. */
   shape: 'file' | 'describe';
+  /** Why the other way is not available (or failed), for the note under the file. */
+  others?: { via: Transport | 'role'; text: string }[];
 }
 
 export class ArtifactUnavailable extends Error {
@@ -148,12 +150,50 @@ export function execVelero(ns: string, pod: string, args: string[], timeoutMs = 
   });
 }
 
+/* At most two CLI runs at once (each is a process in the server pod), and a run's answer kept five minutes. */
+const MAX_EXECS = 2;
+let execs = 0;
+const queue: (() => void)[] = [];
+function slot(): Promise<() => void> {
+  return new Promise(resolve => {
+    const take = () => {
+      execs++;
+      resolve(() => {
+        execs--;
+        queue.shift()?.();
+      });
+    };
+    if (execs < MAX_EXECS) take();
+    else queue.push(take);
+  });
+}
+
+const TTL = 5 * 60_000;
+const execCache = new Map<string, { at: number; p: Promise<{ stdout: string; stderr: string; code: number | null }> }>();
+
+async function cliRun(ns: string, args: string[]) {
+  const k = `${currentCluster()}|${ns}|${args.join(' ')}`;
+  const hit = execCache.get(k);
+  if (hit && Date.now() - hit.at < TTL) return hit.p;
+  const p = (async () => {
+    const pod = await serverPod(ns);
+    if (!pod) throw new Error(`No running Velero server pod in ${ns} to run the CLI in.`);
+    const release = await slot();
+    try {
+      return await execVelero(ns, pod.metadata.name, args);
+    } finally {
+      release();
+    }
+  })();
+  execCache.set(k, { at: Date.now(), p });
+  p.then(r => r.code !== 0 && execCache.delete(k), () => execCache.delete(k));
+  return p;
+}
+
 async function viaExec(ctx: ArtifactContext, kind: DownloadTargetKind, name: string): Promise<Artifact> {
   const args = execArgs(kind, name);
   if (!args) throw new Error(`The Velero CLI cannot give ${KINDS[kind].words}: only a download through the storage location can.`);
-  const pod = await serverPod(ctx.ns);
-  if (!pod) throw new Error(`No running Velero server pod in ${ctx.ns} to run the CLI in.`);
-  const r = await execVelero(ctx.ns, pod.metadata.name, args);
+  const r = await cliRun(ctx.ns, args);
   if (r.code !== 0) {
     const why = stripAnsi(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ');
     throw new Error(`The Velero CLI in the server pod failed${why ? `: ${why}` : ''}`);
@@ -185,8 +225,26 @@ export function plan(ctx: ArtifactContext): { order: Transport[]; denied: { via:
   return { order, denied };
 }
 
-/** Reads one file of a backup or restore, the way that works. */
+/** Files already read: the files of a finished backup or restore do not change. */
+const fileCache = new Map<string, { at: number; a: Artifact }>();
+
+/** Reads one file of a backup or restore, the way that works (kept five minutes). */
 export async function readArtifact(ctx: ArtifactContext, kind: DownloadTargetKind, name: string): Promise<Artifact> {
+  const fk = `${key(ctx)}|${kind}|${name}`;
+  const hit = fileCache.get(fk);
+  if (hit && Date.now() - hit.at < TTL) return hit.a;
+  const a = await readFresh(ctx, kind, name);
+  fileCache.set(fk, { at: Date.now(), a });
+  return a;
+}
+
+/** Forgets what was read (Try again). */
+export function forgetArtifacts(): void {
+  fileCache.clear();
+  execCache.clear();
+}
+
+async function readFresh(ctx: ArtifactContext, kind: DownloadTargetKind, name: string): Promise<Artifact> {
   const { order, denied } = plan(ctx);
   const reasons: { via: Transport | 'role'; text: string }[] = [];
   const proto = window.location.protocol;
@@ -198,7 +256,13 @@ export async function readArtifact(ctx: ArtifactContext, kind: DownloadTargetKin
       continue;
     }
     try {
-      return await (via === 'download' ? viaDownload(ctx, kind, name) : viaExec(ctx, kind, name));
+      const a = await (via === 'download' ? viaDownload(ctx, kind, name) : viaExec(ctx, kind, name));
+      // Why the other way is not the one used: its block, the role, or its failure just now.
+      const other: Transport = via === 'download' ? 'exec' : 'download';
+      const otherBlock = other === 'download' ? browserBlock(ctx.location, proto) : execBlock(ctx.location);
+      const otherRole = denied.find(d => d.text.includes(other === 'download' ? 'DownloadRequests' : 'CLI'));
+      const others = [...reasons.filter(r => r.via === other), ...(otherRole ? [otherRole] : []), ...(!reasons.some(r => r.via === other) && otherBlock && !otherRole ? [{ via: other, text: otherBlock }] : [])];
+      return { ...a, others };
     } catch (e) {
       const k = key(ctx);
       if (!failed.has(k)) failed.set(k, new Set());
@@ -234,7 +298,10 @@ export function useArtifact(ctx: ArtifactContext | null, kind: DownloadTargetKin
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, kind, name, enabled, gen]);
-  const reload = React.useCallback(() => setGen(g => g + 1), []);
+  const reload = React.useCallback(() => {
+    forgetArtifacts();
+    setGen(g => g + 1);
+  }, []);
   return { ...st, reload };
 }
 

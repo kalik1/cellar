@@ -46,15 +46,26 @@ export function backupFromChoices(c: Choices, opts: { name: string; namespace: s
   return prune({ apiVersion: 'velero.io/v1', kind: 'Backup', metadata: { name: opts.name, namespace: opts.namespace }, spec }) as Backup;
 }
 
-/** A Backup now from a schedule's template (labels velero.io/schedule-name and the template's, its owner when asked). */
+/**
+ * A Backup now from a schedule, as Velero's BackupBuilder.FromSchedule
+ * (pkg/builder/backup_builder.go at v1.19.0, what the schedule controller
+ * and `velero backup create --from-schedule` use): the template as spec;
+ * labels from the template's metadata, else the schedule's own, plus
+ * velero.io/schedule-name; annotations likewise (a schedule's
+ * velero.io/csi-volumesnapshot-class_<driver> annotation reaches its
+ * backups this way); the schedule as owner when asked; the resource policy
+ * reference as kind configmap.
+ */
 export function backupFromSchedule(s: Schedule, now: number): Backup {
   const tpl = s.spec?.template ?? {};
-  const labels = { ...(tpl.metadata?.labels ?? {}), [LABELS.scheduleName]: s.metadata.name };
-  const annotations = tpl.metadata?.annotations;
+  const labels = { ...((tpl.metadata?.labels ?? s.metadata.labels) ?? {}), [LABELS.scheduleName]: s.metadata.name };
+  const annotations = tpl.metadata?.annotations ?? s.metadata.annotations;
   const meta: Backup['metadata'] = { name: timestampedName(s.metadata.name, now), namespace: s.metadata.namespace, labels, ...(annotations ? { annotations: { ...annotations } } : {}) };
   if (s.spec?.useOwnerReferencesInBackup && s.metadata.uid)
     meta.ownerReferences = [{ apiVersion: 'velero.io/v1', kind: 'Schedule', name: s.metadata.name, uid: s.metadata.uid, controller: true }];
-  return { apiVersion: 'velero.io/v1', kind: 'Backup', metadata: meta, spec: JSON.parse(JSON.stringify(tpl)) };
+  const spec: BackupSpec = JSON.parse(JSON.stringify(tpl));
+  if (spec.resourcePolicy) spec.resourcePolicy = { kind: 'configmap', name: spec.resourcePolicy.name };
+  return { apiVersion: 'velero.io/v1', kind: 'Backup', metadata: meta, spec };
 }
 
 /* ------------------------------------------------------------- editing */

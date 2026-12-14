@@ -33,6 +33,17 @@ describe('backupFromSchedule', () => {
     });
     expect(b.spec?.includedNamespaces).toEqual(['shop']);
   });
+
+  it("falls back to the schedule's own labels and annotations, as Velero's builder does", () => {
+    const s = schedule('nightly', '0 2 * * *', { created: '2026-12-01T00:00:00Z' });
+    s.metadata.labels = { team: 'b' };
+    s.metadata.annotations = { 'velero.io/csi-volumesnapshot-class_rbd.csi.ceph.com': 'fast' };
+    s.spec!.template!.resourcePolicy = { apiGroup: 'v1', kind: 'ConfigMap', name: 'policies' };
+    const b = backupFromSchedule(s, Date.parse('2026-12-14T09:30:00Z'));
+    expect(b.metadata.labels).toEqual({ team: 'b', 'velero.io/schedule-name': 'nightly' });
+    expect(b.metadata.annotations).toEqual({ 'velero.io/csi-volumesnapshot-class_rbd.csi.ceph.com': 'fast' });
+    expect(b.spec?.resourcePolicy).toEqual({ kind: 'configmap', name: 'policies' });
+  });
 });
 
 describe('editing helpers', () => {
