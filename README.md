@@ -69,13 +69,17 @@ anyone who may not `create` `backuphooks.cellar.magesgate.com` in Velero's
 namespace (cellar-admin may; cluster administrators pass). Velero creating a
 schedule's backups passes too, even when its account is not cluster-admin:
 the policy lets through a Backup created by Velero's own server account, by
-name, in the Backup's namespace: `velero-server` (the Helm chart's default,
-and k4all's) or `velero` (`velero install`). No other service account of
-Velero's namespace passes. A Velero running under another account name that
-is not a cluster administrator gets its scheduled backups with hooks refused,
-with the policy's message: add that name to the list in the expression of
-`veleroCreatesBackup` in `distribution/rbac.yaml`. It needs Kubernetes 1.30
-or newer.
+name, in the Backup's namespace: `velero` (`velero install`), or a name with
+`velero` in it that ends in `-server`, which is what the Helm chart names it
+for any release name (`velero-server` for the release `velero`, as k4all's;
+`backup-velero-server` for the release `backup`). No other service account of
+Velero's namespace passes; do not give one a name of that shape. A Velero
+under another account name (the chart's `fullnameOverride`, `nameOverride` or
+`serviceAccount.server.name`) that is not a cluster administrator gets its
+scheduled backups with hooks refused, with the policy's message: grant it
+`create` on `backuphooks.cellar.magesgate.com` in its namespace, as the
+commented `cellar-velero-hooks` example at the end of `distribution/rbac.yaml`
+does. It needs Kubernetes 1.30 or newer.
 
 ### How Cellar reads logs, results and contents
 

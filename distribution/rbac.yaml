@@ -86,13 +86,21 @@
 # schedule's hooks, which the policy checked when the Schedule was written.
 # That account is matched by name, in the namespace the Backup is in (Velero
 # keeps its Backups in the namespace it runs in):
-#   system:serviceaccount:<the Backup's namespace>:velero-server
-#     (the Helm chart's default, and k4all's)
 #   system:serviceaccount:<the Backup's namespace>:velero
 #     (`velero install`)
+#   system:serviceaccount:<the Backup's namespace>:<a name with velero in it>-server
+#     (the Helm chart's <fullname>-server for any release name: velero-server
+#     for the release velero, as k4all's; backup-velero-server for the
+#     release backup; velero-prod-server for the release velero-prod)
 # No other service account of that namespace passes: one that may create
 # Backups there (a CI or backup-automation account, an account bound to
 # cellar-operator) needs create on backuphooks to set hooks, like anyone.
+# Do not give such an account a name of that shape. A Velero under another
+# name (the chart's fullnameOverride, nameOverride or
+# serviceAccount.server.name, or the namespace's default account) gets its
+# scheduled backups with hooks refused unless it may create backuphooks: the
+# Role and RoleBinding cellar-velero-hooks at the end of this file, commented
+# out, grant that.
 # A Velero whose account has another name, and is not a cluster
 # administrator (no create on backuphooks), gets its scheduled backups with
 # hooks refused, with the policy's message ("Hooks run commands in pods
@@ -283,10 +291,10 @@ rules:
 # backuphooks.cellar.magesgate.com in their namespace (see the top of this
 # file). Only hook rules that are set or changed are checked: Velero and
 # other controllers update Backups without that right. A Backup created by
-# Velero's own server account (velero-server or velero, in the Backup's
-# namespace) passes: Velero, making a schedule's backups. No other account
-# of that namespace does. A Velero under another account name: add it to
-# veleroCreatesBackup.
+# Velero's own server account (velero, or a name with velero in it that ends
+# in -server, in the Backup's namespace) passes: Velero, making a schedule's backups. No other account
+# of that namespace does. A Velero under another account name: grant it
+# create on backuphooks (cellar-velero-hooks, at the end of this file).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -313,16 +321,13 @@ spec:
         ? oldObject.?spec.?template.?hooks.?resources.orValue([])
         : oldObject.?spec.?hooks.?resources.orValue([])
     # Velero creating a schedule's Backup: its server account, by name, in the Backup's namespace:
-    # velero-server (the Helm chart's default, k4all's) or velero (`velero install`). A Velero
-    # running under another account name: add 'system:serviceaccount:' + request.namespace +
-    # ':<its name>' to this list.
+    # velero (`velero install`) or the Helm chart's <fullname>-server, which has velero in it for
+    # any release name (velero-server, backup-velero-server, velero-prod-server). A namespace name
+    # is a DNS label: nothing in it is special in the regular expression.
     - name: veleroCreatesBackup
       expression: >-
         request.operation == 'CREATE' && request.resource.resource == 'backups' &&
-        request.userInfo.username in [
-          'system:serviceaccount:' + request.namespace + ':velero-server',
-          'system:serviceaccount:' + request.namespace + ':velero'
-        ]
+        request.userInfo.username.matches('^system:serviceaccount:' + request.namespace + ':(velero|[a-z0-9.-]*velero[a-z0-9.-]*-server)$')
   validations:
     - expression: >-
         size(variables.hooks) == 0 ||
@@ -360,3 +365,16 @@ spec:
 # metadata: {name: cellar-viewer-velero-ns, namespace: velero}
 # roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cellar-viewer-velero-ns}
 # subjects: [{kind: Group, name: backup-viewers, apiGroup: rbac.authorization.k8s.io}, {kind: Group, name: backup-operators, apiGroup: rbac.authorization.k8s.io}]
+# ---
+# a Velero whose server account is not named as the hooks policy expects
+# (velero, or a name with velero in it that ends in -server), here my-backups:
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: Role
+# metadata: {name: cellar-velero-hooks, namespace: velero}
+# rules: [{apiGroups: [cellar.magesgate.com], resources: [backuphooks], verbs: [create]}]
+# ---
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: RoleBinding
+# metadata: {name: cellar-velero-hooks, namespace: velero}
+# roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cellar-velero-hooks}
+# subjects: [{kind: ServiceAccount, name: my-backups, namespace: velero}]
