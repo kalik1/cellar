@@ -28,6 +28,9 @@ describe('kinds', () => {
   it('maps kinds to the CLI, or says it cannot', () => {
     expect(execArgs('BackupLog', 'b')).toEqual(['backup', 'logs', 'b']);
     expect(execArgs('RestoreResults', 'r')?.slice(0, 3)).toEqual(['restore', 'describe', 'r']);
+    // A restore's describe carries its volumes and item operations too (unlike a backup's).
+    expect(execArgs('RestoreVolumeInfo', 'r')?.slice(0, 3)).toEqual(['restore', 'describe', 'r']);
+    expect(execArgs('RestoreItemOperations', 'r')?.slice(0, 3)).toEqual(['restore', 'describe', 'r']);
     expect(execArgs('BackupItemOperations', 'b')).toBeNull();
     expect(execArgs('BackupContents', 'b')).toBeNull();
   });
