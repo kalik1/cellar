@@ -43,9 +43,15 @@ export function artifactContext(v: VeleroData, b: Backup): ArtifactContext {
 export const DELETE_REFUSED_PHASES = ['InProgress', 'WaitingForPluginOperations', 'WaitingForPluginOperationsPartiallyFailed', 'Finalizing', 'FinalizingPartiallyFailed'];
 
 /** Why "Delete backup" cannot be used, or null. */
-export function deleteReason(v: Pick<VeleroData, 'permissions' | 'locations'>, b: Backup): string | null {
+export function deleteReason(v: Pick<VeleroData, 'permissions' | 'locations' | 'deleteRequests'>, b: Backup): string | null {
   if (v.permissions.deleteBackup === false) return 'Your role cannot delete backups (cellar-admin)';
-  if (b.status?.phase === 'Deleting' || b.metadata.deletionTimestamp) return 'Velero is deleting it already';
+  if (b.metadata.deletionTimestamp) return 'Velero is deleting it already';
+  if (b.status?.phase === 'Deleting') {
+    // Velero leaves the phase at Deleting when a deletion fails; a new request tries again.
+    // Deleting now only while a request for it is not processed (or the requests cannot be read).
+    const reqs = readItems(v.deleteRequests);
+    if (!reqs || reqs.some(r => r.spec?.backupName === b.metadata.name && r.status?.phase !== 'Processed')) return 'Velero is deleting it already';
+  }
   if (DELETE_REFUSED_PHASES.includes(b.status?.phase ?? '')) return 'It is still running: Velero refuses to delete a backup in progress. Delete it once it ends';
   const name = b.spec?.storageLocation;
   const locations = readItems(v.locations);

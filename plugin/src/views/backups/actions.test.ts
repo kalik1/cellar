@@ -9,9 +9,10 @@ vi.mock('../../api/artifacts', () => ({}));
 import { backup, location } from '../../model/testing';
 import { deleteReason } from './actions';
 
-const v = (o: { locations?: any; deleteBackup?: boolean | null } = {}) => ({
+const v = (o: { locations?: any; deleteBackup?: boolean | null; requests?: any[] | null } = {}) => ({
   permissions: { deleteBackup: o.deleteBackup ?? true },
   locations: o.locations ?? { items: [location('default')], loaded: true, error: null },
+  deleteRequests: o.requests === null ? { items: [], loaded: false, error: null } : { items: o.requests ?? [], loaded: true, error: null },
 }) as any;
 
 describe('deleteReason', () => {
@@ -38,5 +39,14 @@ describe('deleteReason', () => {
   it('the role, and a completed backup on a reachable location', () => {
     expect(deleteReason(v({ deleteBackup: false }), backup('b', { at: '2026-12-14T00:00:00Z' }))).toMatch(/Your role/);
     expect(deleteReason(v(), backup('b', { at: '2026-12-14T00:00:00Z' }))).toBeNull();
+  });
+
+  it('Deleting: while a request for it is not processed; after a failed one Velero leaves the phase, and a new request tries again (seen on 1.19.0)', () => {
+    const b = backup('b', { at: '2026-12-14T00:00:00Z', phase: 'Deleting' });
+    const req = (phase: string) => ({ metadata: { name: `b-${phase}` }, spec: { backupName: 'b' }, status: { phase } });
+    expect(deleteReason(v({ requests: [req('InProgress')] }), b)).toBe('Velero is deleting it already');
+    expect(deleteReason(v({ requests: [req('Processed')] }), b)).toBeNull();
+    expect(deleteReason(v({ requests: [] }), b)).toBeNull();
+    expect(deleteReason(v({ requests: null }), b)).toBe('Velero is deleting it already');
   });
 });
