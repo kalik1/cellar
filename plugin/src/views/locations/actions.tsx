@@ -98,7 +98,7 @@ function CredentialsDialog({ v, l, onClose }: { v: VeleroData; l: BackupStorageL
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-          The access key of the bucket, written in a Secret in the AWS credentials file format (profile <Mono>{profile}</Mono>). Cellar never shows them back, and cannot read the
+          The access key of the bucket, written in a Secret in the AWS credentials file format (profile <Mono>{profile}</Mono>). Cellar never shows them back, and does not read the
           current ones.
         </Box>
         {shared && (
