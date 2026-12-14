@@ -22,4 +22,9 @@ describe('protectionOf (details sections)', () => {
     expect(p.schedules).toEqual([]);
     expect(p.last?.metadata.name).toBe('all');
   });
+
+  it('a backup older than the object cannot hold it', () => {
+    const late = obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'wiki', creationTimestamp: '2026-12-13T00:00:00Z' } });
+    expect(protectionOf(late, backups, schedules).last).toBeUndefined();
+  });
 });
