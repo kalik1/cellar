@@ -25,6 +25,7 @@ import { ChangeStep, previewChange } from '../../ui/ChangeDialog';
 import { confirm, openDialog } from '../../ui/dialogs';
 import { Mono, Notice } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
+import { unsetDefault } from './save';
 
 export const MANAGE = 'Your role cannot change storage locations (cellar-admin)';
 export const manageReason = (v: VeleroData) => (v.permissions.manageLocations === false ? MANAGE : null);
@@ -44,11 +45,12 @@ export function makeDefault(v: VeleroData, l: BackupStorageLocation) {
     op: 'update',
     before,
     after,
-    others: d.unset.map(([b, a]) => ({ op: 'update' as const, before: b, after: a })),
+    // When setting the new default is refused, the old one gets its default back.
+    others: d.unset.map(([b]) => unsetDefault(b)),
     action: 'Make default',
     consequences: [
       `Backups and schedules that name no location go to ${l.metadata.name} from now on.`,
-      ...(d.unset.length ? [`${d.unset.map(([b]) => b.metadata.name).join(', ')} stops being the default first: with two defaults Velero keeps the newest location, not the one you chose.`] : []),
+      ...(d.unset.length ? [`${d.unset.map(([b]) => b.metadata.name).join(', ')} stops being the default first: with two defaults Velero keeps the newest location, not the one you chose. If making ${l.metadata.name} the default is refused, Cellar puts that default back.`] : []),
       'Backups already made stay where they are.',
     ],
   });

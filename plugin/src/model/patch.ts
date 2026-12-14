@@ -67,3 +67,36 @@ export function updatePatch(before: Obj, after: Obj): PatchOp[] {
   }
   return jsonPatch(b, a);
 }
+
+const unesc = (k: string) => k.replace(/~1/g, '/').replace(/~0/g, '~');
+
+/** A copy of `obj` with the add, replace and remove ops of a JSON Patch applied ("test" ops are skipped). */
+export function applyOps<T>(obj: T, ops: PatchOp[]): T {
+  const root: any = JSON.parse(JSON.stringify(obj ?? {}));
+  for (const o of ops) {
+    if (o.op === 'test') continue;
+    const keys = o.path.split('/').slice(1).map(unesc);
+    if (!keys.length) continue;
+    let node = root;
+    for (const k of keys.slice(0, -1)) {
+      if (node[k] === null || typeof node[k] !== 'object') node[k] = {};
+      node = node[k];
+    }
+    const last = keys[keys.length - 1];
+    if (o.op === 'remove') {
+      if (Array.isArray(node)) node.splice(Number(last), 1);
+      else delete node[last];
+    } else node[last] = JSON.parse(JSON.stringify(o.value));
+  }
+  return root as T;
+}
+
+/**
+ * The same edit on the object as it is now: what changed from `before` to
+ * `after`, field by field over what the preview shows, applied to `live`.
+ * A retry after a partial failure previews and sends this, not the stale
+ * `before`.
+ */
+export function reapplyEdit<T extends Obj>(before: T, after: T, live: T): T {
+  return applyOps(live, jsonPatch(cleanForDiff(before), cleanForDiff(after)));
+}

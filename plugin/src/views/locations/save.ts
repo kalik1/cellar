@@ -14,6 +14,25 @@ import { BackupStorageLocation, Obj } from '../../model/types';
 import { ChangeStep, previewChange } from '../../ui/ChangeDialog';
 import { Typed } from './LocationForm';
 
+/**
+ * Unsetting the old default before a new one is set: when a later step is
+ * refused, its default goes back (from the API server's answer to the
+ * unset), so the cluster is not left without a default location.
+ */
+export function unsetDefault(l: BackupStorageLocation): ChangeStep {
+  const after: BackupStorageLocation = { ...l, spec: { ...l.spec, default: false } };
+  return {
+    op: 'update',
+    before: l,
+    after,
+    when: 'before',
+    undo: answer => {
+      const now = (answer ?? after) as BackupStorageLocation;
+      return { step: { op: 'update', before: now, after: { ...now, spec: { ...now.spec, default: true } } }, words: `put default: true back on ${l.metadata.name}` };
+    },
+  };
+}
+
 /** The location as it is written: pruned, but its config as typed. */
 export function finalLocation(l: BackupStorageLocation, ns: string): BackupStorageLocation {
   const config = cleanConfig(l.spec?.config);
@@ -42,8 +61,8 @@ export function saveLocation(v: VeleroData, before: BackupStorageLocation | null
   }
   if (after.spec?.default)
     for (const l of v.locations.items.filter(x => x.spec?.default && x.metadata.name !== name)) {
-      steps.push({ op: 'update', before: l, after: { ...l, spec: { ...l.spec, default: false } }, when: 'before' });
-      consequences.push(`${l.metadata.name} stops being the default first: with two defaults Velero keeps the newest.`);
+      steps.push(unsetDefault(l));
+      consequences.push(`${l.metadata.name} stops being the default first: with two defaults Velero keeps the newest. If saving ${name} is refused, Cellar puts that default back.`);
     }
   if (where) consequences.unshift(`${WHERE_WORDS[where.where]}: ${where.where === 'unknown' ? where.reason : WHERE_MEANING[where.where]}.`);
   if (after.spec?.accessMode === 'ReadOnly') consequences.push('Read only: Velero lists and restores its backups, writes and deletes nothing there.');

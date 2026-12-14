@@ -16,7 +16,12 @@
  * credentials Secret, the two schedules of a protection plan, the old
  * default location unset before the new one is set): each is shown in the
  * diff, validated with the dry run and applied in order, `before` ones
- * first, then the main object, then the `after` ones, in one task.
+ * first, then the main object, then the `after` ones, in one task. It is
+ * not atomic (src/model/steps.ts): Apply stops at the first refused step
+ * and says which steps were applied; Apply again sends only the remaining
+ * ones, rebuilt from the live objects and shown again first. Nothing is
+ * rolled back but a step that carries its `undo` (the old default
+ * location).
  */
 
 import { Icon } from '@iconify/react';
@@ -30,10 +35,12 @@ import DialogTitle from '@mui/material/DialogTitle';
 import TextField from '@mui/material/TextField';
 import yaml from 'js-yaml';
 import React from 'react';
-import { applyChange, ChangeOp, secretExists, secretKeys, secretKeysPatch, writeSecretKeys } from '../api/apply';
-import { errorText } from '../api/client';
+import { applyChange, ChangeOp, pathOf, secretExists, secretKeys, secretKeysPatch, writeSecretKeys } from '../api/apply';
+import { errorText, kget } from '../api/client';
 import { runTask } from '../api/tasks';
 import { cleanForDiff, diffLines, withContext } from '../model/diff';
+import { reapplyEdit } from '../model/patch';
+import { runSteps, StepsRefused } from '../model/steps';
 import { Until } from '../model/tasks';
 import { Obj } from '../model/types';
 import { openDialog } from './dialogs';
@@ -47,6 +54,12 @@ export interface ChangeStep {
   before?: Obj | null;
   after?: Obj | null;
   when?: 'before' | 'after';
+  /**
+   * Undoes this step when a later one is refused, from the API server's
+   * answer to it (the old default location gets its default back). Steps
+   * without it stay applied.
+   */
+  undo?: (answer: Obj | null) => { step: ChangeStep; words: string } | null;
 }
 
 export interface ChangeOptions {
@@ -156,6 +169,43 @@ export function stepWords(st: ChangeStep, exists?: boolean | null): string {
   return `${st.op === 'create' ? 'create' : st.op === 'delete' ? 'delete' : 'change'} ${obj?.kind ?? 'object'} ${name}`;
 }
 
+/** The steps of a change in the order they are written: `before` others, the main object, `after` others. */
+export function stepsOf(o: Pick<ChangeOptions, 'op' | 'before' | 'after' | 'others'>): ChangeStep[] {
+  return [...(o.others ?? []).filter(x => x.when !== 'after'), { op: o.op, before: o.before, after: o.after }, ...(o.others ?? []).filter(x => x.when === 'after')];
+}
+
+/** The error of a refused step, in words: which step, why, what was applied before it, what was undone, what Apply again does. */
+export function refusedWords(f: StepsRefused, steps: ChangeStep[], words: (i: number) => string): string {
+  const n = steps.length;
+  const step = (i: number) => `${i + 1} of ${n} (${words(i)})`;
+  const out = [`Step ${step(f.index)} was refused: ${errorText(f.cause)}.`];
+  const undone = new Set(f.undone.filter(u => !u.error).map(u => u.index));
+  const before = f.applied.filter(i => i < f.index);
+  out.push(before.length ? `Applied before it: ${before.map(step).join('; ')}.` : undone.size ? '' : 'Nothing was applied.');
+  for (const u of f.undone) out.push(u.error ? `Cellar could not ${u.words}: ${errorText(u.error)}.` : `Step ${u.index + 1} was undone: Cellar ${u.words}.`);
+  const left = n - f.applied.length;
+  out.push(`Apply again sends the ${left === 1 ? 'remaining step' : `${left} remaining steps`}, rebuilt from the objects as they are now${f.applied.length ? '; the applied ones are not sent again' : ''}.`);
+  return out.filter(Boolean).join(' ');
+}
+
+/**
+ * A remaining step rebuilt from the live object: an update gets the same
+ * edit applied to the object as it is now; a delete of an object that is
+ * gone is done (null). Creates and Secrets (never read) stay as they are.
+ */
+export async function rebuildStep(st: ChangeStep, read: (path: string) => Promise<Obj> = p => kget(p)): Promise<ChangeStep | null> {
+  const obj = objOf(st);
+  if (!obj || obj.kind === 'Secret' || st.op === 'create') return st;
+  try {
+    const live = await read(pathOf(obj));
+    if (st.op === 'delete') return { ...st, before: { ...obj, metadata: { ...obj.metadata, uid: live.metadata?.uid ?? obj.metadata.uid } } };
+    return st.before && st.after ? { ...st, before: live, after: reapplyEdit(st.before, st.after, live) } : st;
+  } catch (e) {
+    if ((e as { status?: number }).status === 404 && st.op === 'delete') return null;
+    return st;
+  }
+}
+
 /** Opens the preview; resolves true when applied, false when cancelled. */
 export function previewChange(o: ChangeOptions): Promise<boolean> {
   return new Promise(resolve => {
@@ -179,10 +229,11 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
   const subject = (o.op === 'delete' ? o.before : o.after) as Obj;
   const isSecret = subject?.kind === 'Secret';
   const redact = o.redact ?? (isSecret ? ['data', 'stringData'] : []);
-  const steps: ChangeStep[] = React.useMemo(
-    () => [...(o.others ?? []).filter(x => x.when !== 'after'), { op: o.op, before: o.before, after: o.after }, ...(o.others ?? []).filter(x => x.when === 'after')],
-    [o]
-  );
+  const [steps, setSteps] = React.useState<ChangeStep[]>(() => stepsOf(o));
+  // Steps applied by an earlier Apply that stopped at a refused step (index → the API server's answer).
+  const [done, setDone] = React.useState<Map<number, Obj | null>>(() => new Map());
+  const [rebuilding, setRebuilding] = React.useState(false);
+  const mainIndex = (o.others ?? []).filter(x => x.when !== 'after').length;
   // Whether each Secret the change writes exists (asked once, without reading it).
   const [exists, setExists] = React.useState<Record<number, boolean | null>>({});
   React.useEffect(() => {
@@ -200,7 +251,11 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
     const out: ReturnType<typeof withContext> = [];
     steps.forEach((st, i) => {
       const obj = objOf(st);
-      const hide = obj === subject ? redact : obj?.kind === 'Secret' ? ['data', 'stringData'] : [];
+      if (done.has(i)) {
+        out.push({ kind: 'gap', text: `${i + 1} of ${steps.length}: ${stepWords(st, exists[i])}: applied` });
+        return;
+      }
+      const hide = i === mainIndex ? redact : obj?.kind === 'Secret' ? ['data', 'stringData'] : [];
       let d: ReturnType<typeof diffLines>;
       if (isSecretWrite(st) && exists[i] === true && obj) {
         // An existing Secret: only its typed keys are written.
@@ -215,12 +270,11 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steps, exists]);
+  }, [steps, exists, done]);
   const typedOk = !o.typeToConfirm || typed === o.typeToConfirm;
   const verb = o.op === 'create' ? 'Create' : o.op === 'delete' ? 'Delete' : 'Change';
   const name = subject?.metadata?.name || (subject?.metadata?.generateName ? `${subject.metadata.generateName}…` : '');
   const what = `${subject?.kind ?? 'object'} ${subject?.metadata?.namespace ? `${subject.metadata.namespace}/` : ''}${name}`;
-  const mainIndex = (o.others ?? []).filter(x => x.when !== 'after').length;
   const mainWords = isSecretWrite(steps[mainIndex]) ? stepWords(steps[mainIndex], exists[mainIndex]).replace(/^./, c => c.toUpperCase()) : `${verb} ${what}`;
 
   const writeOne = async (st: ChangeStep, dryRun: boolean, i: number): Promise<Obj | null> => {
@@ -229,14 +283,20 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
     // applyChange records the write, so every screen shows it at once (src/api/fresh.ts).
     return (await applyChange(st.op, obj, dryRun, st.before)) as Obj | null;
   };
-  /** Writes every step in order; resolves with the main object's answer. */
-  const write = async (dryRun: boolean): Promise<Obj | null> => {
-    let main: Obj | null = null;
-    for (const [i, st] of steps.entries()) {
-      const r = await writeOne(st, dryRun, i);
-      if (st.op === o.op && st.before === o.before && st.after === o.after) main = r;
-    }
-    return main;
+  const words = (i: number) => stepWords(steps[i], exists[i]);
+  /** Writes the steps not applied yet, in order (a dry run: no undo); resolves with every applied step's answer. */
+  const write = (dryRun: boolean) => runSteps(steps, done, (st, i) => writeOne(st, dryRun, i), dryRun ? undefined : (i, answer) => steps[i].undo?.(answer ?? null) ?? null);
+  /** After a refused step: remember what stays applied, and rebuild the rest from the live objects. */
+  const afterRefusal = async (f: StepsRefused<Obj | null>) => {
+    setDone(f.answers);
+    setRebuilding(true);
+    const next = await Promise.all(steps.map((st, i) => (f.answers.has(i) ? st : rebuildStep(st))));
+    const gone = new Map(f.answers);
+    next.forEach((st, i) => st === null && gone.set(i, null));
+    setDone(gone);
+    setSteps(next.map((st, i) => st ?? steps[i]));
+    setExists({});
+    setRebuilding(false);
   };
 
   const validate = async () => {
@@ -246,7 +306,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
       await write(true);
       setCheck({ ok: true, text: 'The API server accepted the change (dry run: nothing was stored).' });
     } catch (e) {
-      setCheck({ ok: false, text: errorText(e) });
+      setCheck({ ok: false, text: e instanceof StepsRefused && steps.length > 1 ? `Step ${e.index + 1} of ${steps.length} (${words(e.index)}): ${errorText(e.cause)}` : errorText(e instanceof StepsRefused ? e.cause : e) });
     } finally {
       setBusy(null);
     }
@@ -254,6 +314,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
   const apply = async () => {
     setBusy('apply');
     setCheck(null);
+    let refused: StepsRefused<Obj | null> | null = null;
     try {
       const result = await runTask(
         {
@@ -263,7 +324,16 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
           until: o.until,
           untilFrom: o.untilFrom ? (r: Obj | null) => (r ? o.untilFrom?.(r) : undefined) : undefined,
         },
-        () => write(false),
+        async () => {
+          try {
+            return (await write(false)).get(mainIndex) ?? null;
+          } catch (e) {
+            if (!(e instanceof StepsRefused)) throw e;
+            refused = e as StepsRefused<Obj | null>;
+            // One step: its own error, as before. Several: which one, and what stays applied.
+            throw steps.length > 1 ? new Error(refusedWords(e, steps, words)) : e.cause;
+          }
+        },
         () => (o.op === 'delete' ? 'Deleted' : o.op === 'create' ? 'Created' : 'Changed')
       );
       o.onDone?.(isSecret ? null : result);
@@ -271,8 +341,10 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
     } catch (e) {
       setCheck({ ok: false, text: (e as Error).message });
       setBusy(null);
+      if (refused && steps.length > 1) await afterRefusal(refused);
     }
   };
+  const left = steps.length - done.size;
 
   return (
     <Dialog open onClose={() => !busy && onClose(false)} maxWidth="md" fullWidth aria-labelledby="cellar-change-title">
@@ -349,7 +421,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
         </Button>
         <Button
           onClick={validate}
-          disabled={!!busy}
+          disabled={!!busy || rebuilding}
           sx={{ textTransform: 'none' }}
           startIcon={busy === 'validate' ? <CircularProgress size={14} /> : <Icon icon="mdi:check-decagram-outline" width={16} />}
         >
@@ -357,13 +429,14 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
         </Button>
         <Button
           onClick={apply}
-          disabled={!!busy || !typedOk}
+          disabled={!!busy || rebuilding || !typedOk}
           variant="contained"
           color={o.danger ? 'error' : 'primary'}
           sx={{ textTransform: 'none' }}
           startIcon={busy === 'apply' ? <CircularProgress size={14} color="inherit" /> : undefined}
         >
           {o.action ?? verb}
+          {done.size ? ` (the ${left === 1 ? 'remaining step' : `${left} remaining steps`})` : ''}
         </Button>
       </DialogActions>
     </Dialog>

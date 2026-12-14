@@ -1,4 +1,4 @@
-import { jsonPatch, updatePatch } from './patch';
+import { applyOps, jsonPatch, reapplyEdit, updatePatch } from './patch';
 import { Obj } from './types';
 
 describe('updatePatch', () => {
@@ -23,6 +23,34 @@ describe('updatePatch', () => {
       { op: 'test', path: '/b', value: 2 },
       { op: 'remove', path: '/b' },
       { op: 'add', path: '/c', value: 3 },
+    ]);
+  });
+});
+
+describe('applyOps and reapplyEdit (a retry from the live object)', () => {
+  it('applies add, replace and remove, skips tests', () => {
+    const o = { spec: { a: 1, b: { c: 2 }, l: [1, 2] } };
+    const out = applyOps(o, [
+      { op: 'test', path: '/spec/a', value: 9 },
+      { op: 'replace', path: '/spec/a', value: 3 },
+      { op: 'add', path: '/spec/b/d~1e', value: 'x' },
+      { op: 'remove', path: '/spec/b/c' },
+      { op: 'replace', path: '/spec/l', value: [3] },
+    ]);
+    expect(out).toEqual({ spec: { a: 3, b: { 'd/e': 'x' }, l: [3] } });
+    expect(o.spec.a).toBe(1);
+  });
+
+  it('the edit read on a stale object goes onto the live one: only the edited fields change', () => {
+    const stale = { apiVersion: 'velero.io/v1', kind: 'BackupStorageLocation', metadata: { name: 'old', resourceVersion: '1' }, spec: { default: true, config: { region: 'a' } } };
+    const edited = { ...stale, spec: { ...stale.spec, default: false } };
+    const live = { ...stale, metadata: { name: 'old', resourceVersion: '7' }, spec: { default: true, config: { region: 'b' } }, status: { phase: 'Available' } };
+    const out = reapplyEdit(stale, edited, live);
+    expect(out.spec).toEqual({ default: false, config: { region: 'b' } });
+    expect(out.metadata.resourceVersion).toBe('7');
+    expect(updatePatch(live, out)).toEqual([
+      { op: 'test', path: '/spec/default', value: true },
+      { op: 'replace', path: '/spec/default', value: false },
     ]);
   });
 });
