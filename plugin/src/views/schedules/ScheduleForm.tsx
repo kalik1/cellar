@@ -85,7 +85,6 @@ export function ScheduleForm({ name }: { name?: string }) {
       // A paused schedule is never looked at by Velero (no phase): wait for it to exist instead.
       until: obj.spec?.paused ? { type: 'exists', kind: 'Schedule', namespace: v.ns, name: obj.metadata.name } : { type: 'phase', kind: 'Schedule', namespace: v.ns, name: obj.metadata.name, done: ['Enabled'], failed: ['FailedValidation'], missingMs: 60_000 },
       onDone: () => {
-        v.refresh();
         nav.go('schedules', obj.metadata.name, ['new', 'plan'].includes(obj.metadata.name) ? 'runs' : undefined);
       },
     });

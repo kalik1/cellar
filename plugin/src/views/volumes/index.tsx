@@ -13,12 +13,11 @@
 
 import Box from '@mui/material/Box';
 import React from 'react';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { buildMatrix } from '../../model/matrix';
 import { ViewProps } from '../../shell/nav';
 import { Mono, Page, Panel } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
-import { useFresh } from '../server/fresh';
 import { MatrixBand } from './MatrixBand';
 import { Policies } from './Policies';
 import { PolicyEditor } from './PolicyEditor';
@@ -33,7 +32,7 @@ export default function VolumesView({ a, b }: ViewProps) {
 function VolumesHome() {
   const t = useTokens();
   const v = useVelero();
-  const vscs = useFresh('VolumeSnapshotClass', v.snapshotClasses) ?? [];
+  const vscs = readItems(v.snapshotClasses) ?? [];
   const rows = React.useMemo(
     () =>
       buildMatrix({
@@ -58,7 +57,7 @@ function VolumesHome() {
           markReason={v.permissions.markSnapshotClasses === false ? MARK_ROLE : null}
           onMark={(driver, name) => {
             const vsc = vscs.find(c => c.metadata.name === name && c.driver === driver);
-            if (vsc) markClass(vsc, true, vscs, v.refresh);
+            if (vsc) markClass(vsc, true, vscs);
           }}
         />
       )}

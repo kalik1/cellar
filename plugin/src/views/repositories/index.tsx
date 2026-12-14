@@ -32,7 +32,6 @@ import { Action, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from 
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { Footnote } from '../server/cm';
-import { noteWrite, useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 import { RepoConfigEditor } from './Settings';
 
@@ -71,8 +70,8 @@ function Repositories() {
   const v = useVelero();
   const nav = useNav();
   const now = useNow(30_000);
-  const repos = (useFresh('BackupRepository', v.repositories) ?? []) as BackupRepository[];
-  const cms = useFresh('ConfigMap', v.configMaps);
+  const repos = (readItems(v.repositories) ?? []) as BackupRepository[];
+  const cms = readItems(v.configMaps);
   const maint = v.server.configMaps.repoMaintenance;
   const settings = v.server.configMaps.backupRepository;
   const maintCm = maint ? cms?.find(c => c.metadata.name === maint) : undefined;
@@ -168,9 +167,9 @@ function RepositoryPage({ name }: { name: string }) {
   const t = useTokens();
   const v = useVelero();
   const now = useNow(30_000);
-  const repo = (useFresh('BackupRepository', v.repositories) ?? []).find(r => r.metadata.name === name) as BackupRepository | undefined;
+  const repo = (readItems(v.repositories) ?? []).find(r => r.metadata.name === name) as BackupRepository | undefined;
   const { jobs, forbidden } = useJobs();
-  const cms = useFresh('ConfigMap', v.configMaps);
+  const cms = readItems(v.configMaps);
   const [freq, setFreq] = React.useState<string | undefined>();
   if (!repo)
     return (
@@ -202,11 +201,7 @@ function RepositoryPage({ name }: { name: string }) {
           : `The next maintenance is due ${last !== null && valueMs !== null ? relative(last + valueMs, Date.now()) : 'after the first one'}.`,
         'Maintenance frees the space of deleted backups; it reads and rewrites repository indexes, so very frequent runs cost storage requests.',
       ],
-      onDone: result => {
-        if (result) noteWrite('BackupRepository', repo.metadata.namespace, repo.metadata.name, result);
-        setFreq(undefined);
-        v.refresh();
-      },
+      onDone: () => setFreq(undefined),
     });
   };
   const jobCols: Column<Obj>[] = [

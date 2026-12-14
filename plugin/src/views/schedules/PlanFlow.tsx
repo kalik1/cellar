@@ -235,7 +235,6 @@ export function NewPlan() {
       note: `Velero's server starts backups from each schedule at the times it names. They are labelled cellar.magesgate.com/plan: ${theName}.`,
       until: { type: 'phase', kind: 'Schedule', namespace: v.ns, name: main.metadata.name, done: ['Enabled'], failed: ['FailedValidation'], missingMs: 60_000 },
       onDone: () => {
-        v.refresh();
         nav.go('schedules', 'plan', theName);
       },
     });
@@ -367,8 +366,7 @@ export function PlanPage({ plan }: { plan: string }) {
         'Backups already made keep their own time: a new "keep" applies to the next ones.',
         'A new time whose run is already due since the last backup makes Velero back up at once.',
       ],
-      onDone: () => v.refresh(),
-    });
+      });
   };
   return (
     <Page>

@@ -19,7 +19,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import React from 'react';
-import { useVelero, VeleroData } from '../../api/velero';
+import { readItems, useVelero, VeleroData } from '../../api/velero';
 import { KEEP_CHOICES } from '../../model/backupSpec';
 import { relative, spanWords, toGoDuration } from '../../model/format';
 import { suggestName } from '../../model/names';
@@ -34,7 +34,6 @@ import { openDialog } from '../../ui/dialogs';
 import { RadioRows, SelectInput, TextInput } from '../../ui/form';
 import { LinkAction, Mono, Notice } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
-import { noteWrite, useFresh } from '../server/fresh';
 
 /* ------------------------------------------------------------- back up */
 
@@ -47,7 +46,7 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
   // The dialog lives in the shell's dialog host: read the lists live, not as they were when it opened.
   const live = useVelero();
   const v = live ?? opened;
-  const cms = useFresh('ConfigMap', v.configMaps) ?? [];
+  const cms = readItems(v.configMaps) ?? [];
   const agents = v.nodeAgents.present && v.nodeAgents.ready > 0;
   const [method, setMethod] = React.useState<Method>(agents ? 'snapshot-and-copy' : 'snapshot');
   const [location, setLocation] = React.useState<string | undefined>(v.defaultLocation?.metadata.name ?? v.locations.items[0]?.metadata.name);
@@ -72,7 +71,6 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
           `A resource policy in ${v.ns}: in the namespace ${ns}, a backup naming it starts from the VirtualMachine ${vm.metadata.name} only; the KubeVirt plugin adds what the VM needs.`,
           'Made once per VM, reused by its later backups. Next: the backup itself.',
         ],
-        onDone: r => r && noteWrite('ConfigMap', v.ns, cm.metadata.name, r),
       });
       if (!ok) return;
     }

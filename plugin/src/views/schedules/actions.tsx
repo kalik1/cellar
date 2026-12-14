@@ -51,7 +51,6 @@ export function pauseSchedule(v: VeleroData, s: Schedule) {
       'No backup starts from it until you resume it. Its backups stay, each until its time.',
       'Velero does not record when a schedule was paused: the runs it skips meanwhile show as missed.',
     ],
-    onDone: () => v.refresh(),
   });
 }
 
@@ -89,7 +88,6 @@ export async function resumeSchedule(v: VeleroData, s: Schedule, now = Date.now(
         : `Velero follows its schedule again${e.next || e.nextIfSkipped ? `: next run ${dateTime((skip ? e.nextIfSkipped : e.next) ?? 0, now)}` : ''}.`,
       ...(skip ? ['skipImmediately is set: Velero sets it back to false when it skips the run.'] : []),
     ],
-    onDone: () => v.refresh(),
   });
 }
 
@@ -123,7 +121,6 @@ export function deleteSchedule(v: VeleroData, s: Schedule, onDone?: () => void) 
     consequences: deleteConsequences(v, s),
     until: { type: 'gone', kind: 'Schedule', namespace: v.ns, name: s.metadata.name },
     onDone: () => {
-      v.refresh();
       onDone?.();
     },
   });
@@ -146,7 +143,6 @@ export function pausePlan(v: VeleroData, plan: string, list: Schedule[], pause: 
     consequences: pause
       ? ['No backup starts from its schedules until you resume the plan. Their backups stay, each until its time.']
       : ['Its schedules follow their times again, from their next run: a run that passed while paused is skipped (skipImmediately).'],
-    onDone: () => v.refresh(),
   });
 }
 
@@ -171,7 +167,6 @@ export function deletePlan(v: VeleroData, plan: string, list: Schedule[], onDone
     ],
     until: { type: 'gone', kind: 'Schedule', namespace: v.ns, name: main.metadata.name },
     onDone: () => {
-      v.refresh();
       onDone?.();
     },
   });

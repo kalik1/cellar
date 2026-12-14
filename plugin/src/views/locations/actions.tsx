@@ -49,7 +49,6 @@ export function makeDefault(v: VeleroData, l: BackupStorageLocation) {
       ...(d.unset.length ? [`${d.unset.map(([b]) => b.metadata.name).join(', ')} stops being the default first: with two defaults Velero keeps the newest location, not the one you chose.`] : []),
       'Backups already made stay where they are.',
     ],
-    onDone: () => v.refresh(),
   });
 }
 
@@ -89,8 +88,7 @@ function CredentialsDialog({ v, l, onClose }: { v: VeleroData; l: BackupStorageL
         "Velero uses them at its next check of the location (every minute by default): Available means the bucket answered.",
       ],
       note: 'Secrets are written without reading them back; Cellar never shows their values.',
-      onDone: () => v.refresh(),
-    });
+      });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="cellar-cred-title">
@@ -176,7 +174,6 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
     note: "Velero stops checking it and writing to it; its backups' data stays in the bucket.",
     until: { type: 'gone', kind: 'BackupStorageLocation', namespace: v.ns, name },
     onDone: () => {
-      v.refresh();
       onDone?.();
     },
   });

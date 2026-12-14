@@ -20,7 +20,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import React from 'react';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { nameProblem } from '../../model/names';
 import {
   BackupPVC,
@@ -42,14 +42,13 @@ import { DetailsSwitch, Field, FormSection, KeyValueInput, ListInput, NumberInpu
 import { Action, IconAction, LinkAction, Mono, Notice, Page, Panel } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
 import { ADMIN, asConfigMap, Checks, Footnote, newConfigMap, RawText, useConfigMapRights, writeConfigMap } from '../server/cm';
-import { noteWrite, useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 
 export const RESTART_ROLE = 'Your role cannot restart the node agents (cellar-admin)';
 const RESTARTED_AT = 'kubectl.kubernetes.io/restartedAt';
 
 /** Opens the change preview that restarts the node agents (a pod-template annotation on the DaemonSet). */
-export function restartNodeAgents(ds: Obj, refresh: () => void, now = new Date()): Promise<boolean> {
+export function restartNodeAgents(ds: Obj, now = new Date()): Promise<boolean> {
   const before = { ...ds, apiVersion: 'apps/v1', kind: 'DaemonSet' };
   const tpl = before.spec?.template ?? {};
   const after = {
@@ -68,10 +67,6 @@ export function restartNodeAgents(ds: Obj, refresh: () => void, now = new Date()
       'Copies in progress keep running in their data mover pods; the restarted node agent picks them up again, and one it cannot resume is canceled. Restart when nothing moves, to be safe.',
     ],
     note: 'Only this annotation changes; Velero’s installer owns the rest of the DaemonSet.',
-    onDone: result => {
-      if (result) noteWrite('DaemonSet', ds.metadata.namespace, ds.metadata.name, result);
-      refresh();
-    },
   });
 }
 
@@ -82,7 +77,7 @@ export function NodeAgentSettings() {
   const v = useVelero();
   const nav = useNav();
   const flagName = v.nodeAgents.configMap;
-  const cms = useFresh('ConfigMap', v.configMaps);
+  const cms = readItems(v.configMaps);
   const rights = useConfigMapRights();
   const [target, setTargetRaw] = React.useState<string>(nav.query.get('configmap') ?? flagName ?? '');
   const [touched, setTouched] = React.useState(!!nav.query.get('configmap'));
@@ -110,7 +105,7 @@ export function NodeAgentSettings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, !!cms, live?.metadata.resourceVersion]);
   const [tab, setTab] = React.useState<'form' | 'json'>('form');
-  const ds = (useFresh('DaemonSet', v.daemonSets) ?? []).find(d => d.metadata.name === 'node-agent') ?? null;
+  const ds = (readItems(v.daemonSets) ?? []).find(d => d.metadata.name === 'node-agent') ?? null;
   if (text === null) return <Page title="Node agent settings">{null}</Page>;
 
   let value: NodeAgentConfig | null = null;
@@ -139,7 +134,6 @@ export function NodeAgentSettings() {
       consequences: read
         ? ['The node agents read it only when they start: restart them to apply it (Restart node agents, below).', 'Cellar checked the types as Velero does: the node agents will start with it.']
         : ['The node agents do not read it until their --node-agent-configmap flag names it.'],
-      refresh: v.refresh,
       onDone: () => (creating ? setTarget(name) : undefined),
     });
 
@@ -271,7 +265,7 @@ export function NodeAgentSettings() {
           </Box>
           <Action
             icon="mdi:restart"
-            onClick={() => ds && restartNodeAgents(ds, v.refresh)}
+            onClick={() => ds && restartNodeAgents(ds)}
             reason={!ds ? 'No node-agent DaemonSet' : v.permissions.restartNodeAgents === false ? RESTART_ROLE : checks.problems.length && read ? 'The settings would stop the node agents: fix them first' : null}
           >
             Restart node agents

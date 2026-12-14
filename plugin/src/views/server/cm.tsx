@@ -17,7 +17,6 @@ import { previewChange } from '../../ui/ChangeDialog';
 import { Notice } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
-import { noteWrite } from './fresh';
 
 export const ADMIN = 'Your role cannot change the ConfigMaps Velero reads (cellar-admin)';
 
@@ -45,7 +44,7 @@ export function useNamedConfigMaps(): Set<string> {
   return new Set([c.globalVolumePolicies, c.backupRepository, c.repoMaintenance, c.defaultResourceModifier, c.resourcePolicies, v.nodeAgents.configMap, typeof v.nodeAgents.flags['backup-repository-configmap'] === 'string' ? (v.nodeAgents.flags['backup-repository-configmap'] as string) : undefined].filter((x): x is string => !!x));
 }
 
-/** Writes a ConfigMap through the change preview (create when `before` is null), then refreshes the lists. */
+/** Writes a ConfigMap through the change preview (create when `before` is null). */
 export function writeConfigMap(o: {
   title: string;
   before: Obj | null;
@@ -53,7 +52,6 @@ export function writeConfigMap(o: {
   consequences?: React.ReactNode[];
   warning?: React.ReactNode;
   action?: string;
-  refresh: () => void;
   onDone?: () => void;
 }): Promise<boolean> {
   return previewChange({
@@ -64,11 +62,7 @@ export function writeConfigMap(o: {
     consequences: o.consequences,
     warning: o.warning ?? helmWarning(o.before),
     action: o.action ?? (o.before ? 'Save' : 'Create'),
-    onDone: result => {
-      if (result) noteWrite('ConfigMap', o.after.metadata.namespace, o.after.metadata.name, result);
-      o.refresh();
-      o.onDone?.();
-    },
+    onDone: () => o.onDone?.(),
   });
 }
 
@@ -80,7 +74,7 @@ export function helmWarning(cm: Obj | null | undefined): string | undefined {
 }
 
 /** Deletes a ConfigMap no flag names. */
-export function deleteConfigMap(o: { cm: Obj; what: string; consequences: React.ReactNode[]; refresh: () => void; onDone?: () => void }): Promise<boolean> {
+export function deleteConfigMap(o: { cm: Obj; what: string; consequences: React.ReactNode[]; onDone?: () => void }): Promise<boolean> {
   return previewChange({
     title: `Delete ${o.what} ${o.cm.metadata.name}`,
     op: 'delete',
@@ -89,11 +83,7 @@ export function deleteConfigMap(o: { cm: Obj; what: string; consequences: React.
     typeToConfirm: o.cm.metadata.name,
     danger: true,
     action: 'Delete',
-    onDone: () => {
-      noteWrite('ConfigMap', o.cm.metadata.namespace, o.cm.metadata.name, null);
-      o.refresh();
-      o.onDone?.();
-    },
+    onDone: () => o.onDone?.(),
   });
 }
 

@@ -8,7 +8,7 @@
 import Box from '@mui/material/Box';
 import yaml from 'js-yaml';
 import React from 'react';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { parsePolicies } from '../../model/policies';
 import { Obj } from '../../model/types';
 import { VM_LABEL } from '../../model/vms';
@@ -18,7 +18,6 @@ import { Empty, LinkAction, Mono, Panel } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { ADMIN, Footnote,useConfigMapRights  } from '../server/cm';
-import { useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 
 /** A ConfigMap that holds resource policies: one value whose YAML has a version and a policy key. */
@@ -45,7 +44,7 @@ export interface PolicyCm {
 /** Every resource policy ConfigMap Velero may read, with who uses it. */
 export function usePolicyConfigMaps(): PolicyCm[] {
   const v = useVelero();
-  const cms = useFresh('ConfigMap', v.configMaps) ?? [];
+  const cms = readItems(v.configMaps) ?? [];
   const globalName = v.server.configMaps.globalVolumePolicies;
   return React.useMemo(() => {
     const ref = (spec: any) => ((spec?.resourcePolicy?.kind ?? '').toLowerCase() === 'configmap' ? (spec.resourcePolicy.name as string) : undefined);

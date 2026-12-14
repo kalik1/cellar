@@ -10,7 +10,7 @@
 
 import Box from '@mui/material/Box';
 import React from 'react';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { driverClasses, withVeleroMark } from '../../model/matrix';
 import { ANNOTATIONS, LABELS, Obj } from '../../model/types';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -19,14 +19,13 @@ import { Action, Empty, Mono, Notice, Panel } from '../../ui/kit';
 import { Chip, StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { Footnote } from '../server/cm';
-import { noteWrite, useFresh } from '../server/fresh';
 
 export const MARK_ROLE = 'Your role cannot label snapshot classes (cellar-admin-cluster)';
 
 const asVsc = (o: Obj): Obj => ({ ...o, apiVersion: 'snapshot.storage.k8s.io/v1', kind: 'VolumeSnapshotClass' });
 
 /** Opens the change preview that marks (or unmarks) a class for Velero. */
-export function markClass(vsc: Obj, on: boolean, all: Obj[], refresh: () => void): Promise<boolean> {
+export function markClass(vsc: Obj, on: boolean, all: Obj[]): Promise<boolean> {
   const driver: string = vsc.driver;
   const after = withVeleroMark(asVsc(vsc), on);
   const next = driverClasses(driver, all.map(c => (c.metadata.name === vsc.metadata.name ? after : c)));
@@ -45,17 +44,13 @@ export function markClass(vsc: Obj, on: boolean, all: Obj[], refresh: () => void
       'Backups already made keep the snapshots they took. The class and the snapshots themselves do not change.',
     ],
     note: 'Velero reads the label at the next backup.',
-    onDone: result => {
-      if (result) noteWrite('VolumeSnapshotClass', undefined, name, result);
-      refresh();
-    },
   });
 }
 
 export function SnapshotClasses() {
   const t = useTokens();
   const v = useVelero();
-  const classes = useFresh('VolumeSnapshotClass', v.snapshotClasses) ?? [];
+  const classes = readItems(v.snapshotClasses) ?? [];
   const drivers = [...new Set(classes.map(c => c.driver as string))].sort();
   const reason = v.permissions.markSnapshotClasses === false ? MARK_ROLE : null;
   if (v.capabilities.snapshots === false)
@@ -86,7 +81,6 @@ export function SnapshotClasses() {
 
 function DriverBlock({ driver, classes, reason }: { driver: string; classes: Obj[]; reason: string | null }) {
   const t = useTokens();
-  const v = useVelero();
   const dc = driverClasses(driver, classes);
   const cols: Column<Obj>[] = [
     { id: 'name', header: 'Class', sort: c => c.metadata.name, cell: c => <Mono>{c.metadata.name}</Mono>, width: 280 },
@@ -112,7 +106,7 @@ function DriverBlock({ driver, classes, reason }: { driver: string; classes: Obj
       cell: c => {
         const marked = !!c.metadata.labels && LABELS.snapshotClass in c.metadata.labels;
         return (
-          <Action icon={marked ? 'mdi:tag-remove-outline' : 'mdi:tag-plus-outline'} reason={reason} onClick={() => markClass(c, !marked, classes, v.refresh)}>
+          <Action icon={marked ? 'mdi:tag-remove-outline' : 'mdi:tag-plus-outline'} reason={reason} onClick={() => markClass(c, !marked, classes)}>
             {marked ? 'Unmark' : 'Mark for Velero'}
           </Action>
         );

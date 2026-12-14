@@ -15,6 +15,9 @@
  *   refetchInterval); the rest are polled, so Cellar opens two WebSockets.
  *   A 404 means the kind is not served (`missing`), a 403 that the role
  *   may not list it (`forbidden`): views say which.
+ * - Writes need no refresh: every write is laid over its list at once and
+ *   that list is read again (src/api/fresh.ts). refresh() reads every list
+ *   again and looks for Velero's server anew (the top bar's button).
  * - Capabilities: data movement kinds, the snapshot API, KubeVirt, k4all.
  * - Server: version, flags, plugins and node agents, read from the
  *   Deployment and DaemonSet (no ServerStatusRequest, which is a create).
@@ -45,7 +48,7 @@ import {
 import { useSettings } from '../shell/settings';
 import { currentCluster, kget } from './client';
 import { apiGroupServed, useApiGroupServed } from './discovery';
-import { freshen, freshVersion, subscribeFresh } from './fresh';
+import { freshen, refetchAll, refetchKey, useFreshVersion } from './fresh';
 import { useK4all } from './k4all';
 import { lookupFrom } from './lookup';
 import { useCanState } from './permissions';
@@ -294,10 +297,15 @@ export function useListState(cls: any, opts: Record<string, any>): ListState {
 }
 
 const Feed = React.memo(function Feed({ def, ns, report }: { def: FeedDef; ns: string; report: (name: keyof Lists, s: ListState) => void }) {
+  // A polled list is read again when Cellar writes its kind or refresh() is called (src/api/fresh.ts):
+  // the counter changes the query, which Headlamp fetches at once instead of answering from its cache.
+  useFreshVersion();
+  const again = def.every ? refetchKey(def.kind) : '';
   const opts: Record<string, any> = {};
   if (def.scope === 'ns') opts.namespace = ns;
   if (def.every) opts.refetchInterval = def.every;
   if (def.labelSelector) opts.labelSelector = def.labelSelector;
+  if (again) opts.cellarRead = again;
   const st = useListState(def.cls(), opts);
   React.useEffect(() => report(def.name, st), [def.name, st, report]);
   return null;
@@ -411,7 +419,10 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
   const cluster = currentCluster();
   const [settings] = useSettings();
   const [gen, setGen] = React.useState(0);
-  const refresh = React.useCallback(() => setGen(g => g + 1), []);
+  const refresh = React.useCallback(() => {
+    setGen(g => g + 1);
+    refetchAll();
+  }, []);
   const install = useInstall(cluster, settings.namespace, gen);
   const ns = install.status === 'ready' ? install.namespace : '';
   const k4all = useK4all();
@@ -426,7 +437,7 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
 
   const [lists, setLists] = React.useState<Lists>(emptyLists);
   React.useEffect(() => setLists(emptyLists()), [cluster, ns]);
-  // After refresh() the feeds remount: keep what was loaded until the new answers arrive.
+  // A list read again starts empty (a new query): keep what was loaded until the new answer arrives.
   const report = React.useCallback((name: keyof Lists, s: ListState) => {
     setLists(prev => {
       const p = prev[name];
@@ -438,15 +449,15 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
   const permissions = usePermissions(ns);
   const permSig = JSON.stringify(permissions);
 
-  // Objects Cellar just wrote, laid over the lists until a poll catches up (src/api/fresh.ts).
-  const fresh = React.useSyncExternalStore(subscribeFresh, freshVersion);
+  // Objects Cellar just wrote, laid over the lists until they hold them (src/api/fresh.ts).
+  const fresh = useFreshVersion();
   const value = React.useMemo<VeleroData>(() => {
     const live: Lists = { ...lists };
     for (const f of FEEDS) if (f.when && !f.when(capabilities) && capabilities.velero !== null) live[f.name] = NOT_SERVED;
     const merged: Lists = { ...live };
     for (const f of FEEDS) {
       const l = merged[f.name];
-      const items = l.loaded ? freshen(f.kind, l.items) : l.items;
+      const items = l.loaded ? freshen(f.kind, l.items, Date.now(), f.scope === 'ns' ? ns : undefined) : l.items;
       if (items !== l.items) merged[f.name] = { ...l, items } as any;
     }
     const deployment = merged.deployments.items.find(isVeleroServer) ?? null;
@@ -473,7 +484,7 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
     <>
       {ns &&
         FEEDS.filter(f => !f.when || f.when(capabilities)).map(f => (
-          <Feed key={`${cluster}|${ns}|${gen}|${f.name}`} def={f} ns={ns} report={report} />
+          <Feed key={`${cluster}|${ns}|${f.name}`} def={f} ns={ns} report={report} />
         ))}
       <Ctx.Provider value={value}>{children}</Ctx.Provider>
     </>

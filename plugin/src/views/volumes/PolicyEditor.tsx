@@ -48,7 +48,6 @@ import { Action, IconAction, LinkAction, Mono, Notice, Page, Panel } from '../..
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { ADMIN, asConfigMap, Checks, deleteConfigMap, RawText, useConfigMapRights, useNamedConfigMaps, writeConfigMap } from '../server/cm';
-import { useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 import { usePolicyConfigMaps } from './Policies';
 import { usePolicySources } from './policySources';
@@ -76,7 +75,7 @@ export function PolicyEditor({ name: routeName }: { name: string }) {
   const v = useVelero();
   const nav = useNav();
   const isNew = routeName === 'new';
-  const cms = useFresh('ConfigMap', v.configMaps);
+  const cms = readItems(v.configMaps);
   const live = isNew ? null : cms?.find(c => c.metadata.name === routeName) ?? null;
   const globalName = v.server.configMaps.globalVolumePolicies;
   const isGlobal = !isNew && routeName === globalName;
@@ -136,7 +135,6 @@ export function PolicyEditor({ name: routeName }: { name: string }) {
       before: live,
       after,
       consequences: [...readers, 'Backups already made do not change.'],
-      refresh: v.refresh,
       onDone: () => (isNew ? nav.go('volumes', 'policies', draft.name) : undefined),
     });
   };
@@ -150,7 +148,6 @@ export function PolicyEditor({ name: routeName }: { name: string }) {
         usage?.schedules.length ? `The schedules ${usage.schedules.join(', ')} name it: their next backups fail (Velero cannot read the policy). Change them first.` : 'No schedule names it.',
         usage?.backups ? `${usage.backups} backups named it: they are done and keep their data; a backup started again from them would fail.` : 'No backup names it.',
       ],
-      refresh: v.refresh,
       onDone: () => nav.go('volumes'),
     });
 

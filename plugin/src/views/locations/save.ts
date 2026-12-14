@@ -59,7 +59,6 @@ export function saveLocation(v: VeleroData, before: BackupStorageLocation | null
     // A new location's first check says whether the bucket answered; a changed one keeps its phase until the next check.
     until: before ? undefined : { type: 'phase', kind: 'BackupStorageLocation', namespace: v.ns, name, done: ['Available'], failed: ['Unavailable'], missingMs: 120_000 },
     onDone: () => {
-      v.refresh();
       onDone?.(after);
     },
   });

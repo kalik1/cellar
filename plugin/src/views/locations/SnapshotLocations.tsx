@@ -98,7 +98,6 @@ export function SnapshotLocationEditor({ name }: { name: string }) {
       action: isNew ? 'Add' : 'Save',
       consequences: ["Backups that name it take their provider snapshots there; CSI snapshots are not affected."],
       onDone: () => {
-        v.refresh();
         nav.go('locations', 'vsl', obj.metadata.name);
       },
     });
@@ -115,7 +114,6 @@ export function SnapshotLocationEditor({ name }: { name: string }) {
       consequences: ['No snapshot is deleted.', usedBy ? `${usedBy} backups name it: restoring their provider snapshots needs it back.` : 'No backup names it.'],
       until: { type: 'gone', kind: 'VolumeSnapshotLocation', namespace: v.ns, name },
       onDone: () => {
-        v.refresh();
         nav.go('locations');
       },
     });

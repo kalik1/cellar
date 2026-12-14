@@ -216,7 +216,6 @@ function ModifierEditor({ name, initialName }: { name: string; initialName?: str
       ],
       note: 'Velero reads it when a restore that uses it starts.',
       onDone: () => {
-        v.refresh();
         if (isNew) nav.go('restores', 'modifiers', cmName);
       },
     });
@@ -326,8 +325,7 @@ function PluginMapping({ action }: { action: PluginAction }) {
         isClass ? 'Claims, volumes and StatefulSet claim templates of a listed class get the new one.' : 'Images of pods and their controllers that contain the old part get it replaced by the new one.',
       ],
       note: 'Velero reads it by its labels, at each restore.',
-      onDone: () => v.refresh(),
-    });
+      });
   };
   const bad = isClass ? Object.entries(data).filter(([, to]) => to && !classes.includes(to)) : Object.entries(data).filter(([, x]) => !imageRule(x));
   return (

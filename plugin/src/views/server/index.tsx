@@ -17,7 +17,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import React from 'react';
 import { serverPod } from '../../api/artifacts';
 import { errorText, kget, ktext } from '../../api/client';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { CONFIGMAP_KEYS } from '../../model/coverage';
 import { FlagRow, flagRows, NODE_AGENT_FLAGS, SERVER_FLAGS } from '../../model/serverFlags';
 import { Obj } from '../../model/types';
@@ -32,7 +32,6 @@ import { LogViewer } from '../../ui/LogViewer';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { Footnote } from './cm';
-import { useFresh } from './fresh';
 import { flagOwner, flagOwnerWords } from './owner';
 
 const PSA = ['enforce', 'audit', 'warn'];
@@ -255,7 +254,7 @@ function Flags({ title, rows, owner, k4all }: { title: string; rows: FlagRow[]; 
 function NamedConfigMaps() {
   const t = useTokens();
   const v = useVelero();
-  const cms = useFresh('ConfigMap', v.configMaps);
+  const cms = readItems(v.configMaps);
   const c = v.server.configMaps;
   const rows: { flag: string; name?: string; what: string; to?: string; fatal: boolean }[] = [
     { flag: 'global-backup-volume-policies-configmap', name: c.globalVolumePolicies, what: 'Global volume policies', to: c.globalVolumePolicies ? hrefFor('volumes', 'policies', c.globalVolumePolicies) : hrefFor('volumes'), fatal: true },

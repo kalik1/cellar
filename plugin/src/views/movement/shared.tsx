@@ -6,12 +6,11 @@
 
 import React from 'react';
 import { useNow } from '../../api/derived';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { concurrencyFor, NodeAgentConfig, parseNodeAgentConfig, prepareQueueOf } from '../../model/nodeAgentConfig';
 import { allTransfers, cancelConsequences, NodeLane, nodeLanes, Transfer, TRANSFER_WORDS, withCancel } from '../../model/transfers';
 import { Obj } from '../../model/types';
 import { previewChange } from '../../ui/ChangeDialog';
-import { noteWrite, useFresh } from '../server/fresh';
 
 export const CANCEL_ROLE = 'Your role cannot cancel transfers (cellar-admin)';
 
@@ -31,11 +30,11 @@ export function useMovement(): Movement {
   const v = useVelero();
   const now = useNow(5_000);
   const cmName = v.nodeAgents.configMap;
-  const cms = useFresh('ConfigMap', v.configMaps);
-  const ups = useFresh('DataUpload', v.dataUploads) ?? [];
-  const downs = useFresh('DataDownload', v.dataDownloads) ?? [];
-  const pvbs = useFresh('PodVolumeBackup', v.podVolumeBackups) ?? [];
-  const pvrs = useFresh('PodVolumeRestore', v.podVolumeRestores) ?? [];
+  const cms = readItems(v.configMaps);
+  const ups = readItems(v.dataUploads) ?? [];
+  const downs = readItems(v.dataDownloads) ?? [];
+  const pvbs = readItems(v.podVolumeBackups) ?? [];
+  const pvrs = readItems(v.podVolumeRestores) ?? [];
   const cm = cmName ? cms?.find(c => c.metadata.name === cmName) : undefined;
   const config = React.useMemo(() => (cm ? parseNodeAgentConfig(cm).value : null), [cm]);
   const transfers = React.useMemo(
@@ -71,7 +70,7 @@ const API: Record<Transfer['kind'], string> = {
 };
 
 /** Opens the change preview that cancels a transfer; the task waits for Velero's answer. */
-export function cancelTransfer(x: Transfer, ns: string, refresh: () => void): Promise<boolean> {
+export function cancelTransfer(x: Transfer, ns: string): Promise<boolean> {
   const before = { ...x.obj, apiVersion: API[x.kind], kind: x.kind };
   return previewChange({
     title: `Cancel the ${TRANSFER_WORDS[x.kind].noun.toLowerCase()} ${x.name}`,
@@ -83,9 +82,5 @@ export function cancelTransfer(x: Transfer, ns: string, refresh: () => void): Pr
     consequences: cancelConsequences(x),
     note: 'The node agent that runs it stops it and marks it Canceled.',
     until: { type: 'phase', kind: x.kind, namespace: ns, name: x.name, done: ['Canceled'], warn: ['Completed'], failed: ['Failed'] },
-    onDone: result => {
-      if (result) noteWrite(x.kind, ns, x.name, result);
-      refresh();
-    },
   });
 }

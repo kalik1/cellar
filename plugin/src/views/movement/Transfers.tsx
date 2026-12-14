@@ -110,7 +110,7 @@ export function TransferTable({ m }: { m: Movement }) {
       align: 'right',
       cell: x =>
         x.final ? null : (
-          <Action color="error" icon="mdi:cancel" reason={cancelReason(x, v.permissions.cancelTransfers)} onClick={() => cancelTransfer(x, v.ns, v.refresh)}>
+          <Action color="error" icon="mdi:cancel" reason={cancelReason(x, v.permissions.cancelTransfers)} onClick={() => cancelTransfer(x, v.ns)}>
             Cancel
           </Action>
         ),
@@ -176,7 +176,7 @@ export function TransferPage({ kind, name, m }: { kind: string; name: string; m:
             Back to Data movement
           </LinkAction>
           {!x.final && (
-            <Action color="error" icon="mdi:cancel" reason={cancelReason(x, v.permissions.cancelTransfers)} onClick={() => cancelTransfer(x, v.ns, v.refresh)}>
+            <Action color="error" icon="mdi:cancel" reason={cancelReason(x, v.permissions.cancelTransfers)} onClick={() => cancelTransfer(x, v.ns)}>
               Cancel transfer
             </Action>
           )}

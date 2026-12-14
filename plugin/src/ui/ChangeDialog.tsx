@@ -29,7 +29,6 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { applyChange, ChangeOp, writeSecretBlind } from '../api/apply';
 import { errorText } from '../api/client';
-import { rememberWrite } from '../api/fresh';
 import { runTask } from '../api/tasks';
 import { cleanForDiff, diffLines, withContext } from '../model/diff';
 import { Until } from '../model/tasks';
@@ -170,10 +169,8 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
   const writeOne = async (st: ChangeStep, dryRun: boolean): Promise<Obj | null> => {
     const obj = (st.op === 'delete' ? st.before : st.after) as Obj;
     if (obj?.kind === 'Secret' && st.op !== 'delete') return writeSecretBlind(obj, dryRun).then(() => null);
-    const r = (await applyChange(st.op, obj, dryRun, st.before)) as Obj | null;
-    // Polled lists catch up later: show what was written at once (src/api/fresh.ts).
-    if (!dryRun) rememberWrite(st.op === 'delete' ? null : r && typeof r === 'object' && (r as Obj).metadata ? r : null, obj, st.op === 'delete');
-    return r;
+    // applyChange records the write, so every screen shows it at once (src/api/fresh.ts).
+    return (await applyChange(st.op, obj, dryRun, st.before)) as Obj | null;
   };
   /** Writes every step in order; resolves with the main object's answer. */
   const write = async (dryRun: boolean): Promise<Obj | null> => {

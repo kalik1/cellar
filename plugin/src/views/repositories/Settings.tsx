@@ -11,7 +11,7 @@ import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import React from 'react';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { NodeAgentConfig, PodResources } from '../../model/nodeAgentConfig';
 import {
   DEFAULT_CACHE_LIMIT_MB,
@@ -32,7 +32,6 @@ import { DetailsSwitch, Field, FormSection, KeyValueInput, NumberInput, SelectIn
 import { Action, IconAction, LinkAction, Mono, Notice, Page, Panel } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
 import { ADMIN, asConfigMap, Checks, newConfigMap, RawText, useConfigMapRights, writeConfigMap } from '../server/cm';
-import { useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 
 type Kind = 'maintenance' | 'settings';
@@ -63,7 +62,7 @@ export function RepoConfigEditor({ kind }: { kind: Kind }) {
   const v = useVelero();
   const meta = META[kind];
   const flagName = meta.key(v);
-  const cms = useFresh('ConfigMap', v.configMaps);
+  const cms = readItems(v.configMaps);
   const rights = useConfigMapRights();
   const [name, setNameRaw] = React.useState(flagName ?? '');
   const [touched, setTouched] = React.useState(false);
@@ -104,7 +103,6 @@ export function RepoConfigEditor({ kind }: { kind: Kind }) {
           : ['Velero copies it into each repository it creates from now on (spec.repositoryConfig); existing repositories keep what they got.']),
         read ? 'Velero checks it at its next start too; Cellar checked it as Velero does, so the server will start.' : `Velero does not read it until its --${meta.flag} flag names it.`,
       ],
-      refresh: v.refresh,
     });
   const problems = [...parsed.problems, ...(Object.keys(texts).length ? [] : ['No data: Velero does not start with an empty ConfigMap'])];
   return (

@@ -11,13 +11,17 @@
  * status.validationErrors (the task's `until` reports them).
  *
  * Secrets are written blind (writeSecretBlind): created, or replaced with a
- * PUT without resourceVersion when they exist. Cellar's roles never get,
- * list or patch Secrets, and Cellar never shows what the API answers.
+ * PUT without resourceVersion when they exist. Cellar never lists or patches
+ * Secrets, and never shows what the API answers.
+ *
+ * Every applied write is recorded (src/api/fresh.ts): the screens show it at
+ * once, and the list of its kind is read again.
  */
 
 import { updatePatch } from '../model/patch';
 import { Obj } from '../model/types';
 import { DRY_RUN, kdelete, kjsonpatch, kpost, kput, objPath } from './client';
+import { rememberWrite } from './fresh';
 import { KINDS } from './resources';
 
 export type ChangeOp = 'create' | 'update' | 'delete';
@@ -38,12 +42,21 @@ export function pathOf(o: Obj, collection = false): string {
 }
 
 export async function applyChange(op: ChangeOp, obj: Obj, dryRun = false, before?: Obj | null): Promise<Obj | unknown> {
+  const r = await write(op, obj, dryRun, before);
+  if (!dryRun && r !== NOTHING) rememberWrite(op === 'delete' ? null : r && typeof r === 'object' && (r as Obj).metadata ? (r as Obj) : null, op === 'delete' ? before ?? obj : obj, op === 'delete');
+  return r === NOTHING ? obj : r;
+}
+
+/** An update that changes nothing is not sent. */
+const NOTHING = Symbol('nothing');
+
+async function write(op: ChangeOp, obj: Obj, dryRun: boolean, before?: Obj | null): Promise<unknown> {
   const q = dryRun ? { ...DRY_RUN } : undefined;
   if (op === 'create') return kpost(pathOf(obj, true), obj, q);
   if (op === 'update') {
     if (!before) return kput(pathOf(obj), obj, q);
     const ops = updatePatch(before, obj);
-    if (!ops.length) return obj;
+    if (!ops.length) return NOTHING;
     try {
       return await kjsonpatch(pathOf(obj), ops, q);
     } catch (e) {
