@@ -155,7 +155,8 @@ export function RestoreWizard({ query }: ViewProps) {
     : [];
   const restoring = rows.filter(r => r.restored);
   const existing = restoring.filter(r => r.exists);
-  const tone = !isRestorable(b) ? 'err' : existing.length ? 'warn' : 'ok';
+  // A namespace the link asked for and the backup does not hold is not a green light either.
+  const tone = !isRestorable(b) ? 'err' : existing.length || absent.length ? 'warn' : 'ok';
   const headline = scheduleParam ? `Restore the newest backup of ${scheduleParam}` : `Restore ${b.metadata.name}`;
   const lines: React.ReactNode[] = [
     `${scheduleParam ? `Today that is ${b.metadata.name}, taken` : 'Taken'} ${dateTime(backupTime(b), now)} (${relative(backupTime(b), now)}), ${backupPhase(b).word.toLowerCase()}, from ${b.spec?.storageLocation ?? 'its location'}.`,
