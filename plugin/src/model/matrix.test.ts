@@ -58,6 +58,11 @@ describe('buildMatrix', () => {
     expect(noAgents.map(c => c.state)).toEqual(['no', 'ready', 'no']);
   });
 
+  it("leaves out Rook's bucket classes: they make buckets, not volumes", () => {
+    const rows = buildMatrix(devlab({ storageClasses: [...devlab().storageClasses, sc('velero-test-bucket', 'rook-ceph.ceph.rook.io/bucket')] }));
+    expect(rows.map(r => r.name)).toEqual(['csi-hostpath-sc', 'local-nosnap', 'standard']);
+  });
+
   it('the verdict counts the classes in use', () => {
     expect(matrixVerdict(buildMatrix(devlab()))).toEqual({ sentence: '1 of 2 StorageClasses in use can be copied out of the cluster; one cannot.', tone: 'err' });
   });

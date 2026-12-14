@@ -14,6 +14,7 @@
  * snapshots are full tar copies on the server.
  */
 
+import { isBucketClass } from './locationSpec';
 import { ANNOTATIONS,LABELS, Obj } from './types';
 import { Method } from './volumes';
 
@@ -103,10 +104,11 @@ export function storageNotes(provisioner: string): string[] {
   return [];
 }
 
-/** The matrix rows, one per StorageClass (sorted: default first, then by name). */
+/** The matrix rows, one per StorageClass (sorted: default first, then by name). Rook's bucket classes make buckets, not volumes: left out. */
 export function buildMatrix(w: MatrixWorld): ClassRow[] {
   const drivers = new Set(w.csiDrivers.map(d => d.metadata.name));
-  return [...w.storageClasses]
+  return w.storageClasses
+    .filter(sc => !isBucketClass(sc))
     .sort((a, b) => Number(isDefaultClass(b)) - Number(isDefaultClass(a)) || byName(a, b))
     .map(sc => {
       const name = sc.metadata.name;
