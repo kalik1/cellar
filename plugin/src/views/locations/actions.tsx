@@ -25,14 +25,11 @@ import { ChangeStep, previewChange } from '../../ui/ChangeDialog';
 import { confirm, openDialog } from '../../ui/dialogs';
 import { Mono, Notice } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
-import { unsetDefault } from './save';
+import { serverSecrets, unsetDefault } from './save';
 
 export const MANAGE = 'Your role cannot change storage locations (cellar-admin)';
 export const manageReason = (v: VeleroData) => (v.permissions.manageLocations === false ? MANAGE : null);
 export const secretsReason = (v: VeleroData) => (v.permissions.writeSecrets === false ? "Your role cannot write credentials in Velero's namespace (cellar-admin)" : null);
-
-/** The Secrets Velero's server and node agents use (their credentials: the default of every location that names none). */
-export const serverSecrets = (v: VeleroData): string[] => [...new Set([...v.server.secrets, ...v.nodeAgents.secrets])];
 
 /**
  * Where Replace credentials writes, and how: the location's own Secret

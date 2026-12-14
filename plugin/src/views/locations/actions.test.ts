@@ -10,6 +10,7 @@ vi.mock('../../api/tasks', () => ({ runTask: async (_o: unknown, fn: () => Promi
 import { location } from '../../model/testing';
 import { BackupStorageLocation } from '../../model/types';
 import { credentialsTarget, mayDeleteSecret } from './actions';
+import { typedKeysTarget } from './save';
 
 const withCred = (name: string, secret?: string, key = 'cloud'): BackupStorageLocation => ({ ...location(name), spec: { ...location(name).spec, ...(secret ? { credential: { name: secret, key } } : {}) } });
 const v = (locations: BackupStorageLocation[], snapshotLocations: any[] = []) => ({ locations: { items: locations }, snapshotLocations: { items: snapshotLocations } }) as any;
@@ -51,5 +52,22 @@ describe('mayDeleteSecret (Delete location)', () => {
     expect(mayDeleteSecret('shared', ['b'], [])).toBe(false);
     expect(mayDeleteSecret('cloud-credentials', [], ['cloud-credentials'])).toBe(false);
     expect(mayDeleteSecret(undefined, [], [])).toBe(false);
+  });
+});
+
+describe('typedKeysTarget (keys typed in Add or Edit location)', () => {
+  it('a new location naming no Secret: one of its own, under a free name', () => {
+    const l = withCred('a');
+    expect(typedKeysTarget(v([withCred('b', 'a-credentials')]), l, false, [])).toMatchObject({ name: 'a-credentials-2', key: 'cloud' });
+  });
+
+  it('editing a location whose Secret is shared: one of its own, the others keep theirs (as Replace credentials)', () => {
+    const a = withCred('a', 'shared');
+    expect(typedKeysTarget(v([a, withCred('b', 'shared')]), a, true, [])).toMatchObject({ name: 'a-credentials', ownInstead: ['b'], shared: [] });
+  });
+
+  it('a new location naming a shared Secret or the server\'s own writes there, and says so', () => {
+    const a = withCred('a', 'velero');
+    expect(typedKeysTarget(v([withCred('b', 'velero')]), a, false, ['velero'])).toMatchObject({ name: 'velero', shared: ['b'], serverMounted: true });
   });
 });

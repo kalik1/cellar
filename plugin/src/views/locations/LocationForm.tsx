@@ -137,7 +137,7 @@ export function LocationForm({ value, onChange, typed, setTyped, isNew, problem 
             <TextField size="small" label="Key" value={spec.credential?.key ?? ''} disabled={!spec.credential} onChange={e => set('spec.credential.key', e.target.value)} inputProps={{ spellCheck: false }} />
           </Box>
         </Field>
-        <Field label={isNew ? 'Access key' : 'New access key'} help={isNew ? 'Written in the Secret above when the location is created.' : 'Leave empty to keep the current ones (Replace credentials on the location page does the same).'}>
+        <Field label={isNew ? 'Access key' : 'New access key'} help={isNew ? 'Written in the Secret above when the location is created.' : 'Leave empty to keep the current ones. Typed, they replace the key of its Secret, or, when other locations share that Secret, go in a Secret of its own (as Replace credentials on the location page does).'}>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <TextField size="small" label="Access key ID" value={typed.accessKeyId} onChange={e => setTyped({ ...typed, accessKeyId: e.target.value })} autoComplete="off" inputProps={{ spellCheck: false, id: 'lf-ak' }} />
             <TextField size="small" label="Secret access key" type="password" value={typed.secretAccessKey} onChange={e => setTyped({ ...typed, secretAccessKey: e.target.value })} autoComplete="new-password" inputProps={{ spellCheck: false, id: 'lf-sk' }} />
