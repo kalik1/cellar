@@ -33,7 +33,7 @@ the Velero feature.
 | Repositories | Every backup repository, its maintenance and Jobs; maintenance and repository settings |
 | Server | Version, plugins, every server and node agent flag in words and who sets it, the ConfigMaps the flags name, Pod Security, Ask the server, the server log |
 | Activity | Every change made from this browser, its outcome and Velero's answer |
-| Headlamp's pages | A Backups section on Namespace and PersistentVolumeClaim pages: what protects it and its last recovery point, Back up now, Restore…; for one Velero leaves out (`velero.io/exclude-from-backup=true`), the label and where it is set, and Back up now off |
+| Headlamp's pages | A Backups section on Namespace and PersistentVolumeClaim pages: what protects it and its last recovery point, Back up now, Restore…; for one Velero leaves out (`velero.io/exclude-from-backup=true`), the label and where it is set; Back up now off when its namespace is left out (Velero refuses that backup), on for a PVC labelled itself (its namespace not) with a warning that the backup leaves that PVC out |
 
 ## Access
 

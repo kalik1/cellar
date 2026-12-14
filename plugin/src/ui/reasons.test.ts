@@ -32,3 +32,10 @@ describe('the caveat of a recovery point of an object labelled itself', () => {
     expect(mayNotHold('VM')).toMatch(/^may not hold the VM: .* on the VM, /);
   });
 });
+
+describe('Back up this VM for a VM labelled itself', () => {
+  it('stays off: the backup picks only that VM, and Velero leaves it out, so it would hold nothing of it', () => {
+    expect(backUpVmReason(true, 'object', 'vms')).toMatch(/is set on the VM$/);
+    expect(backUpVmReason(true, null, 'vms')).toBeNull();
+  });
+});

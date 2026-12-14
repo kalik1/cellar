@@ -12,9 +12,10 @@
  * a VM it also lists the PodVolumeBackups and DataUploads of the backups
  * made for the VM (by label), as the VM list counts its disks from them.
  * For an object Velero leaves out (velero.io/exclude-from-backup=true on
- * it or its namespace) it warns with the label and where it is set, keeps
- * the last recovery point and Restore…, and Back up now is off with the
- * reason.
+ * it or its namespace) it warns with the label and where it is set, and
+ * keeps the last recovery point and Restore…. Back up now (its namespace)
+ * is off with the reason when the namespace is left out; a PVC labelled
+ * itself keeps it, with a warning that the backup leaves that PVC out.
  */
 
 import { CommonComponents, K8s, registerDetailsViewSection } from '@kinvolk/headlamp-plugin/lib';
@@ -36,7 +37,7 @@ import { LinkAction, Mono, RLink } from '../ui/kit';
 import { StateLabel } from '../ui/Mark';
 import { EXCLUDE_LABEL, excludedNote, excludeWhere, mayNotHold } from '../ui/reasons';
 import { useTokens } from '../ui/useTokens';
-import { protectionOf, sectionBackUpReason, sectionNames } from './protection';
+import { protectionOf, sectionBackUpNote, sectionBackUpReason, sectionNames } from './protection';
 
 const KINDS = ['Namespace', 'PersistentVolumeClaim', 'VirtualMachine'];
 
@@ -102,6 +103,8 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
   const onlySnap = p.last && p.last.spec?.snapshotMoveData === false && p.last.spec?.snapshotVolumes !== false && !p.last.spec?.defaultVolumesToFsBackup;
   const now = Date.now();
   const { what, thing } = sectionNames(obj.kind);
+  // A PVC's namespace labelled: Velero refuses a backup of it, also when the PVC is labelled itself (excluded 'object').
+  const nsLabelled = nsObj?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true';
   // An object Velero leaves out keeps its older recovery points and Restore… (protectionOf): the section says why, then shows them.
   return (
     <CommonComponents.SectionBox title="Backups">
@@ -164,7 +167,7 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
             </LinkAction>
           ) : (
             <>
-              <LinkAction to={newBackupHref({ namespace: p.ns })} icon="mdi:archive-arrow-down-outline" reason={sectionBackUpReason(obj.kind, p.excluded, p.ns)}>
+              <LinkAction to={newBackupHref({ namespace: p.ns })} icon="mdi:archive-arrow-down-outline" reason={sectionBackUpReason(obj.kind, p.excluded, p.ns, nsLabelled)}>
                 Back up {obj.kind === 'Namespace' ? 'now' : 'its namespace now'}
               </LinkAction>
               {p.last && (
@@ -178,6 +181,11 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
             Open Cellar
           </LinkAction>
         </Box>
+        {sectionBackUpNote(obj.kind, p.excluded, nsLabelled) && (
+          <StateLabel tone="warn" wrap>
+            {sectionBackUpNote(obj.kind, p.excluded, nsLabelled)}
+          </StateLabel>
+        )}
         {obj.kind === 'PersistentVolumeClaim' && (
           <Box sx={{ fontSize: t.type.small, color: t.muted }}>
             Velero backs up a volume with its namespace. How each schedule saves <Mono>{obj.metadata.name}</Mono>: Cellar, Volumes.

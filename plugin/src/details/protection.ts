@@ -10,7 +10,7 @@ import { backupTime } from '../model/runs';
 import { coverage, excludedBy, madeBefore } from '../model/scope';
 import { Backup, Obj, Schedule } from '../model/types';
 import { NO_LISTS, vmCoverage, vmDisksHeld } from '../model/vms';
-import { excludedReason } from '../ui/reasons';
+import { EXCLUDE_LABEL, excludedReason } from '../ui/reasons';
 
 /**
  * What protects an object: schedules and backups that cover it (namespace,
@@ -71,11 +71,23 @@ export function sectionNames(kind: string): { what: string; thing: string } {
 }
 
 /**
- * Why the section's Back up now is off, or null: Velero leaves the object
- * out (as Back up this VM). A namespace so labelled is refused by Velero
- * (FailedValidation: it is both included and excluded); a backup of the
- * namespace of a PVC so labelled completes without it.
+ * Why the section's Back up now (a backup of the namespace) is off, or
+ * null: only when the namespace is left out. Velero refuses a backup that
+ * names a namespace labelled velero.io/exclude-from-backup=true
+ * (FailedValidation: it is both included and excluded), so Back up now is
+ * off on that namespace's page and on its PVCs', also on a PVC labelled
+ * itself in it. `nsLabelled`: a PVC's namespace carries the label
+ * (excludedBy says 'object' for a PVC labelled itself, whatever its
+ * namespace has). A PVC labelled itself in a namespace that is not does
+ * not stop the backup of its namespace: Velero backs the namespace up and
+ * leaves that PVC out (sectionBackUpNote says so).
  */
-export function sectionBackUpReason(kind: string, excluded: 'object' | 'namespace' | null, ns: string): string | null {
-  return excluded ? excludedReason(excluded, sectionNames(kind).thing, ns) : null;
+export function sectionBackUpReason(kind: string, excluded: 'object' | 'namespace' | null, ns: string, nsLabelled: boolean): string | null {
+  if (kind === 'Namespace') return excluded ? excludedReason('object', 'namespace', ns) : null;
+  return nsLabelled ? excludedReason('namespace', sectionNames(kind).thing, ns) : null;
+}
+
+/** The warning beside Back up now for a PVC labelled itself whose namespace is not: its namespace is backed up, without it. */
+export function sectionBackUpNote(kind: string, excluded: 'object' | 'namespace' | null, nsLabelled: boolean): string | null {
+  return kind === 'PersistentVolumeClaim' && excluded === 'object' && !nsLabelled ? `The backup of its namespace leaves this PVC out: ${EXCLUDE_LABEL} is set on the PVC.` : null;
 }

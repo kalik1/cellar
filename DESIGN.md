@@ -321,9 +321,13 @@ plugin/
   guest freeze) is not.
 - An object Velero leaves out (`velero.io/exclude-from-backup=true` on a
   VM, a PVC or a namespace, or on the namespace of the VM or PVC) keeps its
-  older recovery points and Restore, no schedule counts as protecting it,
-  and Back up is off with the reason (the VM screens and the details
-  sections). Velero writes a labelled namespace into each new backup's
+  older recovery points and Restore, and no schedule counts as protecting
+  it. Back up is off with the reason where it would hold nothing of it or
+  Velero refuses it: Back up this VM for a VM left out, and a details
+  section's Back up now (its namespace) when the namespace is left out
+  (also for a PVC labelled itself in it). A PVC labelled itself in a
+  namespace that is not keeps Back up now (Velero backs its namespace up
+  without that PVC), with a warning. Velero writes a labelled namespace into each new backup's
   `spec.excludedNamespaces`, so those backups are not counted; a label on a
   VM or a PVC leaves no trace in a backup, so one made while it is set is
   still listed: the screens say so, and to restore from a backup made
