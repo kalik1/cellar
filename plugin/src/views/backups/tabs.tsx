@@ -14,7 +14,7 @@ import { ArtifactState, saveFile, useArtifact } from '../../api/artifacts';
 import { useNow } from '../../api/derived';
 import { useVelero } from '../../api/velero';
 import { problemCount, Problems, resourceListOf, ResourceRow, resourceRows, resultsOf, VolumeHow, VolumeRow, volumesFromDescribe, volumesFromInfos } from '../../model/artifacts';
-import { bytes, dateTime, percent } from '../../model/format';
+import { bytes, dateTime, percent, upperFirst } from '../../model/format';
 import { labelValue } from '../../model/names';
 import { isBackupFinal, transferPhase } from '../../model/phase';
 import { Backup, LABELS, Obj } from '../../model/types';
@@ -161,7 +161,7 @@ export function VolumesTab({ b }: { b: Backup }) {
                 const cols: Column<VolumeRow>[] = [
                   { id: 'pvc', header: 'Volume', sort: r => `${r.namespace}/${r.pvc}`, cell: r => <Mono>{r.namespace ? `${r.namespace}/${r.pvc}` : r.pvc}</Mono>, width: 320 },
                   { id: 'how', header: 'Saved as', sort: r => r.how, cell: r => HOW_WORDS[r.how] },
-                  { id: 'result', header: 'Result', sort: r => r.result ?? '', cell: r => (r.result ? <StateLabel tone={/succeed|complet/i.test(r.result) ? 'ok' : /fail/i.test(r.result) ? 'err' : 'idle'}>{r.result}</StateLabel> : '—') },
+                  { id: 'result', header: 'Result', sort: r => r.result ?? '', cell: r => (r.result ? <StateLabel tone={/succeed|complet/i.test(r.result) ? 'ok' : /fail/i.test(r.result) ? 'err' : 'idle'}>{upperFirst(r.result)}</StateLabel> : '—') },
                   { id: 'size', header: 'Size', sort: r => r.bytes ?? 0, cell: r => bytes(r.bytes), align: 'right' },
                   { id: 'detail', header: 'Detail', sort: r => r.detail ?? '', cell: r => <Mono muted>{r.detail ?? ''}</Mono>, minWidth: 900 },
                 ];

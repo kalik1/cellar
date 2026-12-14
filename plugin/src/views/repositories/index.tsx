@@ -264,6 +264,7 @@ function RepositoryPage({ name }: { name: string }) {
           <DataTable
             label="Recent maintenance"
             rows={[...(s.recentMaintenance ?? [])].reverse()}
+            initialSort={{ id: 'start', dir: 'desc' }}
             rowKey={m => `${m.startTimestamp}`}
             columns={[
               { id: 'start', header: 'Started', sort: m => ms(m.startTimestamp) ?? 0, cell: m => dateTime(ms(m.startTimestamp), now) },
@@ -280,7 +281,7 @@ function RepositoryPage({ name }: { name: string }) {
         {forbidden ? (
           <Box sx={{ p: 2, fontSize: t.type.body, color: t.muted }}>Your role cannot list Jobs in {v.ns} (cellar-viewer reads them).</Box>
         ) : (
-          <DataTable label="Maintenance Jobs" rows={mine} columns={jobCols} rowKey={j => j.metadata.name} empty={<Empty icon="mdi:briefcase-off-outline" title="No Job kept">Velero keeps the latest {eff.keepLatestMaintenanceJobs}.</Empty>} />
+          <DataTable label="Maintenance Jobs" rows={mine} columns={jobCols} rowKey={j => j.metadata.name} initialSort={{ id: 'start', dir: 'desc' }} empty={<Empty icon="mdi:briefcase-off-outline" title="No Job kept">Velero keeps the latest {eff.keepLatestMaintenanceJobs}.</Empty>} />
         )}
       </Panel>
     </Page>

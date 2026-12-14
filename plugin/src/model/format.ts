@@ -155,6 +155,11 @@ export function percent(done: number | null | undefined, total: number | null | 
 }
 
 /** The first letter in lower case, the rest as is ("Refused by Velero" → "refused by Velero"). */
+/** "succeeded" → "Succeeded": Velero's lower-case words as the screens write states. */
+export function upperFirst(s: string): string {
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
 export function lowerFirst(s: string): string {
   return s ? s[0].toLowerCase() + s.slice(1) : s;
 }
