@@ -233,7 +233,10 @@ As Cairn: set the version in `plugin/package.json`, `distribution/` and
 this README, merge, tag `v<x.y.z>`. The release workflow checks the tag
 against the files, runs CI, pushes the image, and publishes a GitHub
 Release with the tarball, its sha256, its Artifact Hub metadata and
-`cellar-cluster.yaml`.
+`cellar-cluster.yaml`. npm and the build run only in jobs with a
+read-only token (and, for the image, inside the image build): the job
+that publishes the release gets the files as a workflow artifact and runs
+no npm, no repository script and no git.
 
 Design notes: [DESIGN.md](https://github.com/kalik1/cellar/blob/main/DESIGN.md).
 

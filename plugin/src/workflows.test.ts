@@ -3,9 +3,12 @@ import yaml from 'js-yaml';
 import path from 'path';
 
 // No workflow step but the one that needs it holds a write token: every
-// checkout drops its credentials, and the push of the Artifact Hub
-// metadata runs in a job of its own, where no npm, node or build ran and
-// git runs no hook.
+// checkout drops its credentials; npm, node and the repository's scripts
+// run only in jobs with a read-only token (the release's build job hands
+// its files to the release job as a workflow artifact); the job that
+// publishes the GitHub Release runs none of them and no git; the push of
+// the Artifact Hub metadata runs in a job of its own, where no npm, node or
+// build ran and git runs no hook.
 
 const dir = path.resolve('..', '.github', 'workflows');
 const workflows = fs
@@ -44,7 +47,66 @@ describe('workflows', () => {
     expect(push.run).not.toMatch(/git config/);
   });
 
-  it('the release job builds and publishes the release but never pushes to git', () => {
+  it('no job that runs npm, node or a repository script holds a write token', () => {
+    const builds = /\b(npm|npx|node|yarn|pnpm)\b|\.github\/scripts\//;
+    const seen: string[] = [];
+    for (const { f, doc } of workflows)
+      for (const [name, job] of Object.entries<any>(doc.jobs ?? {})) {
+        const own: Step[] = job.steps ?? [];
+        if (!own.some(x => x.uses?.startsWith('actions/setup-node@') || builds.test(x.run ?? ''))) continue;
+        seen.push(`${f} ${name}`);
+        const perms = job.permissions ?? doc.permissions;
+        expect(Object.values(perms ?? { all: 'write' }), `${f} ${name}`).not.toContain('write');
+      }
+    // The ones this test is about are found (a rename would make it vacuous).
+    expect(seen).toEqual(expect.arrayContaining(['release.yaml build', 'ci.yaml plugin', 'ci.yaml bundles']));
+  });
+
+  it('the release: a read-only build job hands its files to a release job that runs no npm, no repository script and no git', () => {
+    const release = workflows.find(w => w.f === 'release.yaml')?.doc;
+    const build = release.jobs.build;
+    expect(build.permissions).toEqual({ contents: 'read' });
+    const upload = (build.steps as Step[]).find(x => x.uses?.startsWith('actions/upload-artifact@')) as Step;
+    expect(upload.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9');
+    // Not the name CI's artifact has in the same run.
+    expect(upload.with?.name).toBe('release-files');
+
+    const job = release.jobs.release;
+    expect(job.needs).toEqual(expect.arrayContaining(['build', 'image']));
+    expect(job.permissions).toEqual({ contents: 'write' });
+    const own: Step[] = job.steps;
+    // Only the download action: no checkout, no setup-node.
+    expect(own.filter(x => x.uses).map(x => x.uses)).toEqual(['actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333']);
+    expect(own[0].with).toEqual({ name: 'release-files', path: '${{ runner.temp }}/release-files' });
+    const runs = own.map(x => x.run ?? '').join('\n');
+    expect(runs).not.toMatch(/\b(npm|npx|node|yarn|pnpm)\b|\.github\/scripts\/|\.sh\b/);
+    for (const l of runs.split('\n').filter(x => /(^|[;&|]\s*)git\s/.test(x.trim()))) expect(l, l).toContain('git -c core.hooksPath=/dev/null ');
+    const gh = own.find(x => x.name === 'GitHub Release') as Step;
+    // The repository is named: gh reads no local git.
+    expect(gh.run).toContain('--repo "${GITHUB_REPOSITORY}"');
+
+    // The files gathered in the build job are the files released.
+    const gather = ((build.steps as Step[]).find(x => x.name === 'Gather the release files')?.run ?? '').split(/\s+/);
+    const gathered = gather.filter(w => /^".*(\.tar\.gz|\.sha256|\.ya?ml)"$/.test(w)).map(w => w.replace(/^"|"$/g, '').split('/').pop());
+    const released = (gh.run ?? '')
+      .split(/\s+/)
+      .map(w => w.replace(/^"|"$/g, ''))
+      .filter(w => /(\.tar\.gz|\.sha256|\.ya?ml)$/.test(w));
+    expect(gathered.sort()).toEqual(released.sort());
+    expect(released).toHaveLength(4);
+  });
+
+  it('the image job pushes with packages: write and runs no npm on the runner: npm runs inside the image build', () => {
+    const release = workflows.find(w => w.f === 'release.yaml')?.doc;
+    const job = release.jobs.image;
+    expect(job.permissions).toEqual({ contents: 'read', packages: 'write' });
+    const own: Step[] = job.steps;
+    expect(own.filter(x => /\b(npm|npx|node|yarn|pnpm)\b/.test(x.run ?? '') || x.uses?.startsWith('actions/setup-node@'))).toEqual([]);
+    const containerfile = fs.readFileSync(path.resolve('..', 'Containerfile'), 'utf8');
+    expect(containerfile).toMatch(/^RUN npm ci/m);
+  });
+
+  it('the release job publishes the release but never pushes to git', () => {
     const release = workflows.find(w => w.f === 'release.yaml')?.doc;
     const runs = (release.jobs.release.steps as Step[]).map(x => x.run ?? '').join('\n');
     expect(runs).not.toMatch(/git (push|commit)/);
@@ -57,5 +119,10 @@ describe('workflows', () => {
     expect(release.permissions).toEqual({ contents: 'read' });
     const withToken = steps(release).filter(x => JSON.stringify(x.step.env ?? {}).includes('github.token')).map(x => `${x.job}: ${x.step.name}`);
     expect(withToken.sort()).toEqual(['artifacthub: Commit the Artifact Hub metadata to main', 'release: GitHub Release']);
+  });
+
+  it('every action is pinned to a commit', () => {
+    for (const { f, doc } of workflows)
+      for (const { job, step } of steps(doc)) if (step.uses && !step.uses.startsWith('./')) expect(step.uses, `${f} ${job}`).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
   });
 });
