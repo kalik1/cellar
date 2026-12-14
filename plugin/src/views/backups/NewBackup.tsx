@@ -32,7 +32,7 @@ import { DetailsSwitch, Field, KeyValueInput, ListInput, RadioRows, TextInput, Y
 import { Action, LinkAction, Mono, Notice, Page, Panel } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
-import { BackupForm } from './BackupForm';
+import { BackupForm, hasHooks } from './BackupForm';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -280,7 +280,11 @@ function FullForm({ backup, setBackup, onBack, fromSchedule }: { backup: Backup;
           variant="contained"
           icon="mdi:archive-arrow-down-outline"
           onClick={create}
-          reason={v.permissions.createBackup === false ? 'Your role cannot create backups (cellar-operator)' : badName ?? (taken ? 'Choose another name' : problems.length ? 'Fix the problems first' : null)}
+          reason={
+            v.permissions.createBackup === false
+              ? 'Your role cannot create backups (cellar-operator)'
+              : badName ?? (taken ? 'Choose another name' : problems.length ? 'Fix the problems first' : hasHooks(backup.spec?.hooks) && v.permissions.useHooks === false ? 'It has hooks, which your role cannot set (cellar-admin)' : null)
+          }
         >
           Back up now
         </Action>

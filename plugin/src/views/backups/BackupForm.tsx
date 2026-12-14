@@ -46,6 +46,22 @@ function SelectorInput({ value, onChange, id }: { value: LabelSelector | null | 
   );
 }
 
+/** True when a spec sets hook rules (the admission policy refuses them without the right). */
+export const hasHooks = (hooks: BackupSpec['hooks'] | undefined) => (hooks?.resources ?? []).length > 0;
+
+/**
+ * Why the hook rules cannot be edited or kept: hooks run commands in the
+ * matching pods through Velero's cluster-admin account, so Cellar's
+ * admission policy refuses them unless the requester may create
+ * backuphooks.cellar.magesgate.com (cellar-admin).
+ */
+export function hooksReason(useHooks: boolean | null, hooks: BackupSpec['hooks'] | undefined): string | null {
+  if (useHooks !== false) return null;
+  return hasHooks(hooks)
+    ? 'Your role cannot set hooks (cellar-admin: they run commands through Velero\'s cluster-admin account). Remove them, or ask a backup administrator: Kubernetes refuses a backup or schedule with hooks from your role.'
+    : 'Your role cannot set hooks (cellar-admin: they run commands through Velero\'s cluster-admin account).';
+}
+
 export function BackupForm({ value, onChange, prefix = 'spec' }: { value: Obj; onChange: (o: Obj) => void; prefix?: string }) {
   const v = useVelero();
   const spec: BackupSpec = getAt(value, prefix) ?? {};
@@ -259,8 +275,15 @@ export function BackupForm({ value, onChange, prefix = 'spec' }: { value: Obj; o
       </FormSection>
 
       <FormSection title="Hooks" intro="Commands run in pods before and after their volumes are saved, to quiesce an app. A list of rules: name, namespaces, resources, labelSelector, and pre and post commands (exec: container, command, onError, timeout).">
-        <Field label="Hook rules" field={f('hooks')}>
-          <YamlInput label="Hook rules as YAML" value={spec.hooks} onChange={x => set('hooks', x)} rows={6} />
+        <Field label="Hook rules" field={f('hooks')} problem={hooksReason(v.permissions.useHooks, spec.hooks)}>
+          <YamlInput label="Hook rules as YAML" value={spec.hooks} onChange={x => set('hooks', x)} rows={6} disabled={v.permissions.useHooks === false} />
+          {v.permissions.useHooks === false && hasHooks(spec.hooks) && (
+            <Box sx={{ mt: 1 }}>
+              <Action icon="mdi:close" onClick={() => set('hooks', undefined)}>
+                Remove the hooks
+              </Action>
+            </Box>
+          )}
         </Field>
       </FormSection>
 

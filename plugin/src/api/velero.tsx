@@ -131,6 +131,13 @@ export interface Permissions {
   deleteRestores: boolean | null;
   cancelTransfers: boolean | null;
   editRepositories: boolean | null;
+  /**
+   * Set hooks on Backups and Schedules: create on the virtual resource
+   * backuphooks.cellar.magesgate.com, which the admission policy of
+   * distribution/rbac.yaml checks (hooks run commands through Velero's
+   * cluster-admin account). cellar-admin has it, cellar-operator not.
+   */
+  useHooks: boolean | null;
 }
 
 export interface Lists {
@@ -374,6 +381,7 @@ function usePermissions(ns: string): Permissions {
     deleteRestores: useCanState(a('delete', 'velero.io', 'restores')),
     cancelTransfers: useCanState(a('patch', 'velero.io', 'datauploads')),
     editRepositories: useCanState(a('patch', 'velero.io', 'backuprepositories')),
+    useHooks: useCanState(a('create', 'cellar.magesgate.com', 'backuphooks')),
   };
 }
 
