@@ -1,39 +1,23 @@
 /*
- * Restores and the restore wizard. Pending: replace this file; keep the
- * default export and ViewProps (a: restore name or "new"; query
- * ?backup=<name> preselects the backup).
+ * Restores:
+ *
+ *   /backup/restores                              every restore
+ *   /backup/restores/new?backup=<name>            the restore wizard (?schedule=<name>: its newest backup)
+ *   /backup/restores/modifiers[/<configmap>|new]  resource modifiers, the storage class and image mappings
+ *   /backup/restores/<name>[/<tab>]               a restore ("new" and "modifiers" carry their tab)
  */
 
 import React from 'react';
 import { ViewProps } from '../../shell/nav';
-import { Mono } from '../../ui/kit';
-import { Placeholder } from '../../ui/Placeholder';
+import { ModifiersView } from './Modifiers';
+import { RestoreList } from './RestoreList';
+import { RestorePage } from './RestorePage';
+import { RestoreWizard } from './RestoreWizard';
 
 export default function RestoresView(props: ViewProps) {
-  const backup = props.query.get('backup');
-  if (props.a === 'new')
-    return (
-      <Placeholder
-        title="Restore"
-        intro="Choose what to bring back from a backup, and where."
-        items={[
-          'The mapping: source namespaces on the left, targets on the right, conflicts and renamed namespaces marked',
-          'What to restore (namespaces, resources, labels), how volumes come back, what to do with objects that exist',
-          'The full form of every Restore field, its YAML, a dry run, then the restore with live progress',
-        ]}
-      >
-        {backup && (
-          <p>
-            Restoring from backup <Mono>{backup}</Mono>.
-          </p>
-        )}
-      </Placeholder>
-    );
-  return (
-    <Placeholder
-      title={props.a ? `Restore ${props.a}` : 'Restores'}
-      intro="A restore brings back what a backup holds, into the same namespaces or new ones."
-      items={['Every restore with its result, progress, warnings and errors, logs and volumes', 'Start a restore from any backup']}
-    />
-  );
+  const { a, b } = props;
+  if (!a) return <RestoreList />;
+  if (a === 'new' && !b) return <RestoreWizard {...props} />;
+  if (a === 'modifiers' && (!b || !['problems', 'objects', 'volumes', 'operations', 'logs', 'yaml'].includes(b))) return <ModifiersView {...props} />;
+  return <RestorePage key={a} name={a} tab={b} />;
 }

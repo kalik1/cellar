@@ -35,5 +35,8 @@ export const CONFIGMAP_KEYS: ConfigMapCover[] = [
   ...k('repository maintenance (--repo-maintenance-job-configmap)', 'repositories', 'Maintenance settings', ['global', '<namespace>-<location>-kopia']),
   ...k('backup repository (--backup-repository-configmap)', 'repositories', 'Repository settings', ['cacheLimitMB', 'fullMaintenanceInterval']),
   ...k('resource policies (Backup spec.resourcePolicy, --global-backup-volume-policies-configmap)', 'volumes', 'Volume policies', ['version', 'volumePolicies', 'includeExcludePolicy']),
-  ...k('resource modifiers (Restore spec.resourceModifier, --default-resource-modifier-configmap)', 'restores', 'Resource modifiers', ['version', 'resourceModifierRules']),
+  // Built (agent B): the resource modifier editor of the Restores screen.
+  ...k('resource modifiers (Restore spec.resourceModifier, --default-resource-modifier-configmap)', 'restores', 'Restores, changes on the way in: resource modifiers', ['version', 'resourceModifierRules']).map(c => ({ ...c, status: 'done' as const })),
+  ...k('storage class mapping (label velero.io/change-storage-class: RestoreItemAction)', 'restores', 'Restores, changes on the way in: storage class mapping', ['<storage class in the backup>']).map(c => ({ ...c, status: 'done' as const })),
+  ...k('image mapping (label velero.io/change-image-name: RestoreItemAction)', 'restores', 'Restores, changes on the way in: image mapping', ['<rule name>: "<old part>,<new part>"']).map(c => ({ ...c, status: 'done' as const })),
 ];

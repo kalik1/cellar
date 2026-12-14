@@ -21,11 +21,21 @@ DownloadRequests (their status holds a presigned URL) and never a Secret.
 
 ## Consequences
 
-- Creating a Backup is not harmless either: its `spec.hooks` run commands
-  in the matching pods of the namespaces it includes, through Velero's
-  service account. cellar-operator keeps it (backing up is its job), so
-  give it to people trusted to run commands in the namespaces they back up;
-  a later version could refuse hooks for operators with an admission policy.
+- Creating a Backup is not harmless either: its `spec.hooks` (a
+  Schedule's `spec.template.hooks`) run commands in the matching pods of
+  the namespaces it includes, through Velero's service account. So
+  cellar-operator backs up without hooks: the ValidatingAdmissionPolicy
+  `cellar-backup-hooks` (in `distribution/rbac.yaml`) refuses a Backup or
+  Schedule whose hook rules are set or changed unless the requester may
+  `create` `backuphooks.cellar.magesgate.com` in its namespace, a virtual
+  resource checked with the CEL authorizer. cellar-admin has that rule;
+  cluster administrators and Velero's service account pass (a schedule's
+  backups keep its hooks); hooks left unchanged by an update pass, so
+  controllers that label or patch Backups are not refused. The UI disables
+  the hook fields, and "Back up now" from a schedule with hooks, for users
+  without it (`permissions.useHooks`). Hook annotations on pods
+  (`pre.hook.backup.velero.io/...`) are not covered: whoever may annotate
+  a pod may already run commands in it.
 
 - An operator sees logs and contents only when an admin shares them; the UI
   says so ("Reading a backup's files needs the cellar-admin role").

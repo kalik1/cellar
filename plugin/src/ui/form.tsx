@@ -229,7 +229,7 @@ export function KeyValueInput({ value, onChange, keyLabel = 'Key', valueLabel = 
 }
 
 /** A YAML value (a subtree of the object); invalid YAML is reported and not applied. */
-export function YamlInput({ value, onChange, id, rows = 8, label }: { value: unknown; onChange: (v: unknown) => void; id?: string; rows?: number; label: string }) {
+export function YamlInput({ value, onChange, id, rows = 8, label, disabled }: { value: unknown; onChange: (v: unknown) => void; id?: string; rows?: number; label: string; disabled?: boolean }) {
   const t = useTokens();
   const text = React.useMemo(() => (value === undefined ? '' : yaml.dump(value, { lineWidth: 120, noRefs: true })), [value]);
   const [draft, setDraft] = React.useState(text);
@@ -242,6 +242,7 @@ export function YamlInput({ value, onChange, id, rows = 8, label }: { value: unk
         multiline
         minRows={rows}
         fullWidth
+        disabled={disabled}
         value={draft}
         onChange={e => {
           setDraft(e.target.value);

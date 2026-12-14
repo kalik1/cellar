@@ -73,6 +73,9 @@ export function execArgs(kind: DownloadTargetKind, name: string): string[] | nul
       return ['backup', 'describe', name, '--details', '-o', 'json', '--colorized=false', '--features=EnableCSI'];
     case 'RestoreResults':
     case 'RestoreResourceList':
+    // describe's JSON has csiSnapshotRestores, podVolumeRestores and restoreItemOperations (src/model/restoreFiles.ts).
+    case 'RestoreVolumeInfo':
+    case 'RestoreItemOperations':
       return ['restore', 'describe', name, '--details', '-o', 'json', '--colorized=false', '--features=EnableCSI'];
     default:
       return null;

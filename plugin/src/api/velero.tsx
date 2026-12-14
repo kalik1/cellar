@@ -45,7 +45,9 @@ import {
 import { useSettings } from '../shell/settings';
 import { currentCluster, kget } from './client';
 import { apiGroupServed, useApiGroupServed } from './discovery';
+import { freshen, freshVersion, subscribeFresh } from './fresh';
 import { useK4all } from './k4all';
+import { lookupFrom } from './lookup';
 import { useCanState } from './permissions';
 import {
   Backup,
@@ -131,6 +133,13 @@ export interface Permissions {
   deleteRestores: boolean | null;
   cancelTransfers: boolean | null;
   editRepositories: boolean | null;
+  /**
+   * Set hooks on Backups and Schedules: create on the virtual resource
+   * backuphooks.cellar.magesgate.com, which the admission policy of
+   * distribution/rbac.yaml checks (hooks run commands through Velero's
+   * cluster-admin account). cellar-admin has it, cellar-operator not.
+   */
+  useHooks: boolean | null;
 }
 
 export interface Lists {
@@ -374,6 +383,7 @@ function usePermissions(ns: string): Permissions {
     deleteRestores: useCanState(a('delete', 'velero.io', 'restores')),
     cancelTransfers: useCanState(a('patch', 'velero.io', 'datauploads')),
     editRepositories: useCanState(a('patch', 'velero.io', 'backuprepositories')),
+    useHooks: useCanState(a('create', 'cellar.magesgate.com', 'backuphooks')),
   };
 }
 
@@ -394,13 +404,7 @@ export function useVelero(): VeleroData {
 
 /** The live object of a list by name ("ns/name" for namespaced kinds). */
 function lookupIn(lists: Lists): Lookup {
-  const byKind = new Map<string, ListState>();
-  for (const f of FEEDS) byKind.set(f.kind, lists[f.name]);
-  return (kind, namespace, name) => {
-    const l = byKind.get(kind);
-    if (!l || !l.loaded || l.error) return undefined;
-    return l.items.find(o => o.metadata.name === name && (!namespace || !o.metadata.namespace || o.metadata.namespace === namespace)) ?? null;
-  };
+  return lookupFrom(new Map(FEEDS.map(f => [f.kind, lists[f.name]])));
 }
 
 export function VeleroProvider({ children }: { children: React.ReactNode }) {
@@ -434,9 +438,17 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
   const permissions = usePermissions(ns);
   const permSig = JSON.stringify(permissions);
 
+  // Objects Cellar just wrote, laid over the lists until a poll catches up (src/api/fresh.ts).
+  const fresh = React.useSyncExternalStore(subscribeFresh, freshVersion);
   const value = React.useMemo<VeleroData>(() => {
-    const merged: Lists = { ...lists };
-    for (const f of FEEDS) if (f.when && !f.when(capabilities) && capabilities.velero !== null) merged[f.name] = NOT_SERVED;
+    const live: Lists = { ...lists };
+    for (const f of FEEDS) if (f.when && !f.when(capabilities) && capabilities.velero !== null) live[f.name] = NOT_SERVED;
+    const merged: Lists = { ...live };
+    for (const f of FEEDS) {
+      const l = merged[f.name];
+      const items = l.loaded ? freshen(f.kind, l.items) : l.items;
+      if (items !== l.items) merged[f.name] = { ...l, items } as any;
+    }
     const deployment = merged.deployments.items.find(isVeleroServer) ?? null;
     const nodeAgentDs = merged.daemonSets.items.find(d => d.metadata.name === 'node-agent') ?? null;
     const locations = merged.locations.items as BslT[];
@@ -450,11 +462,12 @@ export function VeleroProvider({ children }: { children: React.ReactNode }) {
       nodeAgents: nodeAgents(nodeAgentDs),
       defaultLocation: locations.find(l => l.spec?.default) ?? null,
       permissions,
-      get: lookupIn(merged),
+      // Tasks wait for the cluster's answer, never for Cellar's own writes: get reads the lists as polled.
+      get: lookupIn(live),
       refresh,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lists, cluster, install, ns, capSig, permSig, refresh]);
+  }, [lists, cluster, install, ns, capSig, permSig, refresh, fresh]);
 
   return (
     <>
