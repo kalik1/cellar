@@ -207,11 +207,9 @@ Cellar lives under `/c/<cluster>/backup`:
   protected or recent, and says on each that it may not hold it (also in
   the Restore this VM dialog; a PVC's Restore… opens the restore wizard,
   which does not repeat it). Restore from a backup made before the label
-  was set. A labelled namespace is recorded (Velero 1.10.0 and newer write
-  it into each new backup's `spec.excludedNamespaces`), so those backups
-  are not counted. With an older Velero, or one whose version Cellar cannot read, Cellar
-  counts only the backups made before the label's time, read from the
-  namespace's managedFields and approximate (none when it cannot tell).
+  was set. A labelled
+  namespace is recorded (Velero writes it into each new backup's
+  `spec.excludedNamespaces`), so those backups are not counted.
 - The Backups section does not show on a VirtualMachine's page: Headlamp
   0.46's custom resource page does not render plugin sections.
 - A bucket in this cluster's Ceph object store (Rook's ObjectBucketClaim)

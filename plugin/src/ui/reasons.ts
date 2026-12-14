@@ -43,23 +43,6 @@ export function mayNotHold(thing: string): string {
   return `may not hold the ${thing}: ${EXCLUDE_LABEL} is set on the ${thing}, and a backup made while it is set leaves it out (nothing in the backup says so). Pick one made before the label was set.`;
 }
 
-/**
- * Said where a namespace labelled now is judged by the label's time
- * (model/scope.ts LabelDating): the server does not, or may not, record
- * the label in its backups (Velero does since 1.10.0), so only backups made
- * before that time count; the time comes from managedFields and is
- * approximate. `when` formats a time.
- */
-export function labelDatingNote(dated: { recorded: boolean | null; since: number | null }, version: string | undefined | null, when: (t: number) => string): string {
-  const who =
-    dated.recorded === false
-      ? `Velero ${version} does not record this label in its backups (Velero does since 1.10.0)`
-      : "Cellar cannot read the Velero server's version (Velero records this label in its backups only since 1.10.0)";
-  return dated.since === null
-    ? `${who}, and Cellar cannot tell when the label was set (no managedFields entry of the namespace owns it): no backup is counted as holding it.`
-    : `${who}: only backups made before ${when(dated.since)} are counted, when the namespace's managedFields last show the label set. That time is approximate: the label may have been set earlier.`;
-}
-
 /** Why Back up is off for an object Velero leaves out: the label, and where it is set. */
 export function excludedReason(excluded: 'object' | 'namespace', thing: string, ns: string): string {
   return `Velero leaves this ${thing} out of every new backup: ${EXCLUDE_LABEL} is set ${excludeWhere(excluded, thing, ns)}`;
