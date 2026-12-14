@@ -51,14 +51,20 @@ interface Simple {
   bucketClass: string;
 }
 
-/** The bucket claim step: create it, wait for Bound, read its address; copy its keys when the role may. */
-function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: Partial<Simple>) => void; onRead: (r: { s3Url: string; bucket: string; region: string }) => void; typed: Typed; setTyped: (t: Typed) => void }) {
+/**
+ * The bucket claim step: create it, wait for Bound, read its address; copy its keys when the role may.
+ * An existing claim can be chosen instead, and another one chosen while one is waited for or failed:
+ * "Choose another claim" drops the claim, what was read from it, and returns the step to idle.
+ */
+export function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: Partial<Simple>) => void; onRead: (r: { s3Url: string; bucket: string; region: string }) => void; typed: Typed; setTyped: (t: Typed) => void }) {
   const t = useTokens();
   const v = useVelero();
   // A claim made here is named after the location; an existing one (made before, also by a page that was reloaded) is chosen.
   const [existing, setExisting] = React.useState('');
   const claimName = existing || `${s.name || 'velero'}-bucket`;
   const [claims, setClaims] = React.useState<Obj[]>([]);
+  // Bumped to list the claims again (after going back, a claim this page made is among them).
+  const [listed, setListed] = React.useState(0);
   React.useEffect(() => {
     let alive = true;
     kget<{ items?: Obj[] }>(`/apis/objectbucket.io/v1alpha1/namespaces/${v.ns}/objectbucketclaims`)
@@ -67,13 +73,15 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
     return () => {
       alive = false;
     };
-  }, [v.ns]);
+  }, [v.ns, listed]);
   const [claim, setClaim] = React.useState<Obj | null>(null);
   const [state, setState] = React.useState<'idle' | 'waiting' | 'bound' | 'error'>('idle');
   const [message, setMessage] = React.useState('');
   const canReadSecrets = v.permissions.readSecrets;
   const classes = v.storageClasses.items.filter(isBucketClass).map(c => c.metadata.name);
+  const choices = claimChoices(claims, classes);
   // Poll the claim until Bound, then read its ConfigMap (address) and, when allowed, its Secret (keys).
+  // Every answer is dropped once the claim was left (another one chosen, or Choose another claim).
   React.useEffect(() => {
     if (state !== 'waiting') return;
     let alive = true;
@@ -84,15 +92,19 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
         setClaim(c);
         if (c.status?.phase === 'Bound') {
           const cm = await kget<Obj>(`/api/v1/namespaces/${v.ns}/configmaps/${claimName}`);
+          if (!alive) return;
           const r = fromBucketClaim(cm.data);
           if (!r) throw new Error("The bucket claim's ConfigMap has no BUCKET_HOST or BUCKET_NAME.");
-          onRead(r);
+          let keys: { accessKeyId: string; secretAccessKey: string } | null = null;
           if (canReadSecrets) {
             const sec = await kget<Obj>(`/api/v1/namespaces/${v.ns}/secrets/${claimName}`);
+            if (!alive) return;
             const dec = (x?: string) => (x ? atob(x) : '');
-            // Kept in the form's memory only, never rendered: written into Velero's credentials Secret with the location.
-            setTyped({ ...typed, accessKeyId: dec(sec.data?.AWS_ACCESS_KEY_ID), secretAccessKey: dec(sec.data?.AWS_SECRET_ACCESS_KEY) });
+            keys = { accessKeyId: dec(sec.data?.AWS_ACCESS_KEY_ID), secretAccessKey: dec(sec.data?.AWS_SECRET_ACCESS_KEY) };
           }
+          onRead(r);
+          // Kept in the form's memory only, never rendered: written into Velero's credentials Secret with the location.
+          if (keys) setTyped({ ...typed, ...keys });
           setState('bound');
           return;
         }
@@ -102,6 +114,7 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
           return;
         }
       } catch (e) {
+        if (!alive) return;
         if ((e as { status?: number }).status !== 404) {
           setState('error');
           setMessage((e as Error).message);
@@ -116,6 +129,23 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, claimName, v.ns]);
+  /** Leaves the claim: nothing read from it stays (address, keys), the step is idle again and the claims are listed again. */
+  const leave = () => {
+    setExisting('');
+    setClaim(null);
+    setMessage('');
+    setState('idle');
+    onRead({ s3Url: '', bucket: '', region: '' });
+    setTyped({ ...typed, accessKeyId: '', secretAccessKey: '' });
+    setListed(n => n + 1);
+  };
+  /** Another existing claim: the last one left first (one update of the form: its address cleared, the claim's class set), then this one waited for. */
+  const choose = (name: string, storageClass: string) => {
+    leave();
+    set({ s3Url: '', bucket: '', region: '', bucketClass: storageClass });
+    setExisting(name);
+    setState('waiting');
+  };
   const create = () =>
     previewChange({
       title: `Create the bucket ${claimName}`,
@@ -141,18 +171,15 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
       <Field label="Bucket class" help="A StorageClass of Rook's bucket provisioner.">
         <SelectInput value={s.bucketClass} onChange={x => set({ bucketClass: x ?? '' })} options={classes.map(c => ({ value: c, label: c }))} empty={classes.length ? 'Choose one' : 'None in this cluster'} />
       </Field>
-      {state === 'idle' && claimChoices(claims, classes).length > 0 && (
+      {state !== 'bound' && choices.length > 0 && (
         <Field label="Or an existing claim" help="A bucket claim already in Velero's namespace, for example one made before this page was reloaded: Cellar reads its address and keys.">
           <SelectInput
             value={existing}
             onChange={x => {
-              const c = claimChoices(claims, classes).find(o => o.value === x);
-              if (!c) return;
-              setExisting(c.value);
-              set({ bucketClass: c.storageClass });
-              setState('waiting');
+              const c = choices.find(o => o.value === x);
+              if (c) choose(c.value, c.storageClass);
             }}
-            options={claimChoices(claims, classes).map(o => ({ value: o.value, label: o.label }))}
+            options={choices.map(o => ({ value: o.value, label: o.label }))}
             empty="Choose one"
           />
         </Field>
@@ -176,6 +203,11 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
         {state === 'waiting' && <StateLabel tone="move">Waiting for the claim to be Bound{claim?.status?.phase ? ` (${claim.status.phase})` : ''}…</StateLabel>}
         {state === 'bound' && <StateLabel tone="ok">Bound: address read{typed.accessKeyId ? ', keys copied (not shown)' : ''}.</StateLabel>}
         {state === 'error' && <StateLabel tone="err">{message}</StateLabel>}
+        {state !== 'idle' && (
+          <Action variant="text" onClick={leave}>
+            Choose another claim
+          </Action>
+        )}
       </Box>
       {state === 'bound' && !typed.accessKeyId && (
         <Notice tone="idle" title="Copy its keys into Velero's credentials">
