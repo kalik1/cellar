@@ -1,0 +1,98 @@
+import yaml from 'js-yaml';
+import { parsePolicies } from './policies';
+import { backup, ns, obj, schedule, T } from './testing';
+import { freezeOf, kubevirtPluginLoaded, vmBackup, vmClaims, vmPolicyConfigMap, vmRackRows, vmRestore, vmRows } from './vms';
+
+// Fixtures shaped as KubeVirt 1.9 serves them (not from a live cluster: the devlab has no KubeVirt).
+const vm = (name: string, o: { status?: string; volumes?: any[] } = {}) =>
+  obj('VirtualMachine', name, {
+    apiVersion: 'kubevirt.io/v1',
+    metadata: { name, namespace: 'vms' },
+    spec: { template: { spec: { volumes: o.volumes ?? [{ name: 'root', dataVolume: { name: `${name}-root` } }, { name: 'data', persistentVolumeClaim: { claimName: `${name}-data` } }, { name: 'ci', cloudInitNoCloud: {} }] } } },
+    status: { printableStatus: o.status ?? 'Running' },
+  });
+const vmi = (name: string, o: { agent?: boolean; skip?: boolean } = {}) =>
+  obj('VirtualMachineInstance', name, {
+    metadata: { name, namespace: 'vms', annotations: o.skip ? { 'kubevirt.io/skip-backup-hooks': 'true' } : undefined },
+    status: { phase: 'Running', conditions: o.agent ? [{ type: 'AgentConnected', status: 'True' }] : [{ type: 'Ready', status: 'True' }] },
+  });
+
+describe('virtual machines', () => {
+  it('a VM disks are its PVC and DataVolume volumes', () => {
+    expect(vmClaims(vm('db'))).toEqual(['db-root', 'db-data']);
+  });
+
+  it('guest freeze: agent connected, no agent, opted out, stopped', () => {
+    expect(freezeOf(vm('db'), vmi('db', { agent: true }))).toBe('frozen');
+    expect(freezeOf(vm('db'), vmi('db'))).toBe('no-agent');
+    expect(freezeOf(vm('db'), vmi('db', { agent: true, skip: true }))).toBe('skipped');
+    expect(freezeOf(vm('db'), vmi('db', { agent: true }), obj('KubeVirt', 'kubevirt', { metadata: { name: 'kubevirt', annotations: { 'kubevirt.io/skip-backup-hooks': 'true' } } }))).toBe('skipped');
+    expect(freezeOf(vm('db', { status: 'Stopped' }), null)).toBe('stopped');
+  });
+
+  it('finds the KubeVirt plugin among the server plugins', () => {
+    expect(kubevirtPluginLoaded([{ name: 'kubevirt-velero-plugin', image: 'quay.io/kubevirt/kubevirt-velero-plugin:v0.9.1' }])).toBe(true);
+    expect(kubevirtPluginLoaded([{ name: 'velero-plugin-for-aws', image: 'velero/velero-plugin-for-aws:v1.15.0' }])).toBe(false);
+  });
+
+  it('protected by: whole namespace, part, made for the VM; the last recovery point', () => {
+    const rows = vmRows({
+      vms: [vm('db'), vm('web')],
+      vmis: [vmi('db', { agent: true })],
+      namespaces: [ns('vms')],
+      schedules: [schedule('nightly', '0 2 * * *', { created: '2026-12-01T00:00:00Z', ns: ['vms'] })],
+      backups: [
+        backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] }),
+        backup('db-only', { at: '2026-12-14T01:00:00Z', ns: ['vms'], labels: { 'cellar.magesgate.com/vm': 'db', 'cellar.magesgate.com/vm-namespace': 'vms' }, spec: { resourcePolicy: { kind: 'configmap', name: 'cellar-vm-vms-db' } } }),
+        backup('apps', { at: '2026-12-14T00:30:00Z', ns: ['vms'], spec: { labelSelector: { matchLabels: { app: 'x' } } } }),
+        backup('other', { at: '2026-12-14T00:00:00Z', ns: ['shop'] }),
+      ],
+    });
+    expect(rows[0].backups.map(b => [b.backup.metadata.name, b.cover])).toEqual([
+      ['db-only', 'vm'],
+      ['apps', 'part'],
+      ['vms-1', 'all'],
+    ]);
+    expect(rows[0].last?.metadata.name).toBe('db-only');
+    expect(rows[1].backups.map(b => b.backup.metadata.name)).toEqual(['apps', 'vms-1']);
+    expect(rows[1].last?.metadata.name).toBe('vms-1');
+    expect(rows[0].schedules.map(s => s.schedule.metadata.name)).toEqual(['nightly']);
+    const rack = vmRackRows(rows, { from: T('2026-12-13T00:00:00Z'), to: T('2026-12-15T03:00:00Z'), now: T('2026-12-14T03:00:00Z'), allBackups: [], defaultTtlMs: 30 * 86_400_000 });
+    expect(rack[0].marks.filter(m => m.kind === 'backup').map(m => [m.backup?.metadata.name, !!m.partial])).toEqual([
+      ['vms-1', false],
+      ['apps', true],
+      ['db-only', false],
+    ]);
+    expect(rack[0].marks.some(m => m.kind === 'next')).toBe(true);
+  });
+
+  it('back up this VM: a namespace backup with a policy naming the VM (Velero 1.19 namespacedFilterPolicies)', () => {
+    const cm = vmPolicyConfigMap(vm('db'), 'velero');
+    expect(cm.metadata).toMatchObject({ name: 'cellar-vm-vms-db', namespace: 'velero' });
+    const parsed = parsePolicies(cm);
+    expect(parsed.problems).toEqual([]);
+    expect(yaml.load(cm.data['policies.yaml'])).toEqual({
+      version: 'v1',
+      namespacedFilterPolicies: [{ namespaces: ['vms'], resourceFilters: [{ kinds: ['virtualmachines.kubevirt.io'], names: ['db'] }] }],
+    });
+    const b = vmBackup(vm('db'), { name: 'db-1', veleroNs: 'velero', volumes: { snapshotVolumes: true, snapshotMoveData: true, defaultVolumesToFsBackup: false }, storageLocation: 'default', ttl: '720h0m0s' });
+    expect(b.spec).toEqual({
+      includedNamespaces: ['vms'],
+      resourcePolicy: { kind: 'configmap', name: 'cellar-vm-vms-db' },
+      snapshotVolumes: true,
+      snapshotMoveData: true,
+      defaultVolumesToFsBackup: false,
+      storageLocation: 'default',
+      ttl: '720h0m0s',
+    });
+    // Never narrows the resources: the plugin refuses a running VM without its VMI and pod.
+    expect(b.spec?.includedResources).toBeUndefined();
+    expect(b.metadata.labels).toEqual({ 'cellar.magesgate.com/vm': 'db', 'cellar.magesgate.com/vm-namespace': 'vms' });
+  });
+
+  it('restore a VM backup, to its namespace or another', () => {
+    const b = backup('db-1', { at: '2026-12-14T01:00:00Z', ns: ['vms'] });
+    expect(vmRestore(b, vm('db'), { name: 'r', veleroNs: 'velero' }).spec).toEqual({ backupName: 'db-1', includedNamespaces: ['vms'], restorePVs: true });
+    expect(vmRestore(b, vm('db'), { name: 'r', veleroNs: 'velero', targetNamespace: 'vms-copy' }).spec?.namespaceMapping).toEqual({ vms: 'vms-copy' });
+  });
+});
