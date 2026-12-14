@@ -14,7 +14,7 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { ArtifactContext, ArtifactUnavailable, execVelero, readArtifact, saveFile, serverPod } from '../../api/artifacts';
 import { runTask } from '../../api/tasks';
-import { VeleroData } from '../../api/velero';
+import { readItems, VeleroData } from '../../api/velero';
 import { stripAnsi } from '../../model/artifacts';
 import { VolumeCounts } from '../../model/durability';
 import { labelValue } from '../../model/names';
@@ -34,11 +34,24 @@ export function artifactContext(v: VeleroData, b: Backup): ArtifactContext {
   };
 }
 
+/**
+ * Phases in which Velero refuses to delete a backup ("backup is still in
+ * progress": its backup tracker holds it, backup_deletion_controller.go).
+ * A backup that waits (New, Queued, ReadyToStart) is not refused: Velero
+ * deletes it before it runs.
+ */
+export const DELETE_REFUSED_PHASES = ['InProgress', 'WaitingForPluginOperations', 'WaitingForPluginOperationsPartiallyFailed', 'Finalizing', 'FinalizingPartiallyFailed'];
+
 /** Why "Delete backup" cannot be used, or null. */
-export function deleteReason(v: VeleroData, b: Backup): string | null {
+export function deleteReason(v: Pick<VeleroData, 'permissions' | 'locations'>, b: Backup): string | null {
   if (v.permissions.deleteBackup === false) return 'Your role cannot delete backups (cellar-admin)';
   if (b.status?.phase === 'Deleting' || b.metadata.deletionTimestamp) return 'Velero is deleting it already';
-  const loc = v.locations.items.find(l => l.metadata.name === b.spec?.storageLocation);
+  if (DELETE_REFUSED_PHASES.includes(b.status?.phase ?? '')) return 'It is still running: Velero refuses to delete a backup in progress. Delete it once it ends';
+  const name = b.spec?.storageLocation;
+  const locations = readItems(v.locations);
+  const loc = locations?.find(l => l.metadata.name === name);
+  // Velero refuses when the location is gone ("backup storage location … not found"): only said once the list answered.
+  if (name && locations && !loc) return `Its location ${name} no longer exists: Velero cannot delete the backup until a location of that name is back`;
   if (loc?.spec?.accessMode === 'ReadOnly') return `Its location ${loc.metadata.name} is read-only: Velero refuses to delete backups there`;
   if (loc?.status?.phase === 'Unavailable') return `Its location ${loc.metadata.name} is unavailable: Velero cannot delete the backup until it is reachable`;
   return null;
