@@ -7,19 +7,37 @@
 import { isRestorable } from '../model/phase';
 import { backupTime } from '../model/runs';
 import { coverage, madeBefore } from '../model/scope';
-import { Backup, Obj, Schedule } from '../model/types';
+import { Backup, LABELS, Obj, Schedule } from '../model/types';
 import { vmCoverage } from '../model/vms';
 
-/** What protects an object: schedules and backups that cover it (namespace, or the VM itself). */
-export function protectionOf(obj: Obj, backups: Backup[], schedules: Schedule[]): { schedules: { s: Schedule; part: boolean; paused: boolean }[]; last?: Backup; ns: string } {
+/** Why Velero leaves an object out of every backup: the label velero.io/exclude-from-backup=true on it, or on its namespace. */
+export function excludedBy(obj: Obj, nsObj?: Obj | null): 'object' | 'namespace' | null {
+  if (obj.metadata.labels?.[LABELS.excludeFromBackup] === 'true') return 'object';
+  if (obj.kind !== 'Namespace' && nsObj?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true') return 'namespace';
+  return null;
+}
+
+/**
+ * What protects an object: schedules and backups that cover it (namespace,
+ * or the VM itself). `nsObj`: its namespace (for a PVC or a VM), whose
+ * labels count too. An object Velero leaves out (excludedBy) has none.
+ */
+export function protectionOf(
+  obj: Obj,
+  backups: Backup[],
+  schedules: Schedule[],
+  nsObj?: Obj | null
+): { schedules: { s: Schedule; part: boolean; paused: boolean }[]; last?: Backup; ns: string; excluded: 'object' | 'namespace' | null } {
   const ns = obj.kind === 'Namespace' ? obj.metadata.name : obj.metadata.namespace ?? '';
-  const nsObj = obj.kind === 'Namespace' ? obj : null;
+  const space = obj.kind === 'Namespace' ? obj : nsObj ?? null;
+  const excluded = excludedBy(obj, space);
+  if (excluded) return { schedules: [], ns, excluded };
   const covers = (spec: Backup['spec'], labels?: Record<string, string>): 'all' | 'part' | null => {
     if (obj.kind === 'VirtualMachine') {
-      const c = vmCoverage(spec, labels, obj, nsObj);
+      const c = vmCoverage(spec, labels, obj, space);
       return c === null ? null : c === 'part' ? 'part' : 'all';
     }
-    const c = coverage(spec, ns, nsObj);
+    const c = coverage(spec, ns, space);
     return c === 'none' ? null : c;
   };
   const scheds = schedules
@@ -29,6 +47,5 @@ export function protectionOf(obj: Obj, backups: Backup[], schedules: Schedule[])
   const last = backups
     .filter(b => isRestorable(b) && !madeBefore(b, obj) && covers(b.spec, b.metadata.labels) === 'all')
     .sort((a, b) => backupTime(b) - backupTime(a))[0];
-  return { schedules: scheds, last, ns };
+  return { schedules: scheds, last, ns, excluded: null };
 }
-

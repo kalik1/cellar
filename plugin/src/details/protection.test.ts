@@ -30,4 +30,18 @@ describe('protectionOf (details sections)', () => {
     const late = obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'wiki', creationTimestamp: '2026-12-13T00:00:00Z' } });
     expect(protectionOf(late, backups, schedules).last).toBeUndefined();
   });
+
+  it('Velero leaves out an object labelled velero.io/exclude-from-backup=true, or one in a namespace so labelled', () => {
+    const pvc = (labels?: Record<string, string>) => obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'shop', labels } });
+    const own = protectionOf(pvc({ 'velero.io/exclude-from-backup': 'true' }), backups, schedules);
+    expect(own).toMatchObject({ excluded: 'object', schedules: [] });
+    expect(own.last).toBeUndefined();
+    const inNs = protectionOf(pvc(), backups, schedules, ns('shop', { 'velero.io/exclude-from-backup': 'true' }));
+    expect(inNs).toMatchObject({ excluded: 'namespace', schedules: [] });
+    expect(inNs.last).toBeUndefined();
+    const vm = obj('VirtualMachine', 'vm1', { apiVersion: 'kubevirt.io/v1', metadata: { name: 'vm1', namespace: 'shop' } });
+    const vmBackup = backup('vm1-1', { at: '2026-12-14T04:00:00Z', ns: ['shop'], labels: { 'cellar.magesgate.com/vm': 'vm1', 'cellar.magesgate.com/vm-namespace': 'shop' } });
+    expect(protectionOf(vm, [vmBackup], [], ns('shop', { 'velero.io/exclude-from-backup': 'true' })).last).toBeUndefined();
+    expect(protectionOf(pvc(), backups, schedules, ns('shop')).excluded).toBeNull();
+  });
 });

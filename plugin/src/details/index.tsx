@@ -11,7 +11,7 @@
  * app-bar badge does), and only links; every write happens in Cellar.
  */
 
-import { CommonComponents, registerDetailsViewSection } from '@kinvolk/headlamp-plugin/lib';
+import { CommonComponents, K8s, registerDetailsViewSection } from '@kinvolk/headlamp-plugin/lib';
 import Box from '@mui/material/Box';
 import React from 'react';
 import { currentCluster } from '../api/client';
@@ -51,13 +51,32 @@ function BackupsSection({ obj }: { obj: Obj }) {
   const backups = items((BackupClass as any).useList({ refetchInterval: 60_000 })) as Backup[] | null;
   const schedules = items((ScheduleClass as any).useList({ refetchInterval: 60_000 })) as Schedule[] | null;
   const locations = items((BackupStorageLocation as any).useList({ refetchInterval: 120_000 }));
+  // A PVC's or VM's namespace: Velero leaves out a namespace labelled velero.io/exclude-from-backup=true.
+  const nsName = obj.kind === 'Namespace' ? '' : obj.metadata.namespace ?? '';
+  const nsList = items((K8s.ResourceClasses as any).Namespace.useList({ fieldSelector: `metadata.name=${nsName || '-'}`, refetchInterval: 120_000 }));
   if (!backups || !schedules) return null;
-  const p = protectionOf(obj, backups, schedules);
+  const nsObj = nsName ? nsList?.find(n => n.metadata.name === nsName) ?? null : null;
+  const p = protectionOf(obj, backups, schedules, nsObj);
   const loc = p.last ? locations?.find(l => l.metadata.name === p.last?.spec?.storageLocation && l.metadata.namespace === p.last?.metadata.namespace) : undefined;
   const place = loc ? locationPlace(loc, { services: [], ingresses: [], nodes: [] }, loc.metadata.namespace ?? '') : null;
   const onlySnap = p.last && p.last.spec?.snapshotMoveData === false && p.last.spec?.snapshotVolumes !== false && !p.last.spec?.defaultVolumesToFsBackup;
   const now = Date.now();
   const what = obj.kind === 'Namespace' ? 'this namespace' : obj.kind === 'PersistentVolumeClaim' ? 'this volume' : 'this virtual machine';
+  if (p.excluded)
+    return (
+      <CommonComponents.SectionBox title="Backups">
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
+          <StateLabel tone="warn" wrap>
+            Velero leaves {what} out of every backup: {p.excluded === 'object' ? 'it is' : `its namespace ${p.ns} is`} labelled <Mono>velero.io/exclude-from-backup=true</Mono>.
+          </StateLabel>
+          <Box>
+            <LinkAction to={hrefFor('overview')} variant="text">
+              Open Cellar
+            </LinkAction>
+          </Box>
+        </Box>
+      </CommonComponents.SectionBox>
+    );
   return (
     <CommonComponents.SectionBox title="Backups">
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
