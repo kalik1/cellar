@@ -192,7 +192,11 @@ export function AddLocation() {
   const reason = manageReason(v) ?? secretsReason(v) ?? (problems.length ? problems[0].text : !keysOk ? 'Type the access key' : null);
   const create = () => saveLocation(v, null, current, typed, { where: place.where, reason: place.reason }, l => nav.go('locations', l.metadata.name, ['new', 'vsl'].includes(l.metadata.name) ? 'route' : undefined));
 
-  const verdict = (
+  // An S3-compatible store without its endpoint yet is no AWS bucket: no verdict until the address is typed.
+  const noAddress = step !== 'full' && s.kind === 's3-compatible' && !s.s3Url.trim();
+  const verdict = noAddress ? (
+    <Box sx={{ mt: 1.5, fontSize: t.type.small, color: t.muted }}>Type the endpoint: Cellar then says whether the store is inside or outside this cluster.</Box>
+  ) : (
     <Box sx={{ mt: 1.5 }}>
       <StateLabel tone={WHERE_TONE[place.where]}>
         {WHERE_WORDS[place.where]}: {place.where === 'unknown' ? place.reason : WHERE_MEANING[place.where]}

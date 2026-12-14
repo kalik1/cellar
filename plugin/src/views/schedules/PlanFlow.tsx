@@ -369,9 +369,12 @@ export function PlanPage({ plan }: { plan: string }) {
       <Panel title="Its schedules" dense>
         {list.map((s, i) => (
           <Box key={s.metadata.name} sx={{ px: 2, py: 1.25, borderTop: i ? `1px solid ${t.rule}` : 'none', display: 'flex', gap: 2, alignItems: 'baseline', flexWrap: 'wrap' }}>
-            <RLink to={scheduleLink(s.metadata.name)}>
-              <Mono>{s.metadata.name}</Mono>
-            </RLink>
+            {/* A fixed column for the names, so the facts of every schedule line up. */}
+            <Box sx={{ flex: '0 0 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
+              <RLink to={scheduleLink(s.metadata.name)}>
+                <Mono>{s.metadata.name}</Mono>
+              </RLink>
+            </Box>
             <Box sx={{ flex: 1, minWidth: 240 }}>
               <TierFactsView tier={{ ...draftOf(plan, [s], v.server.defaults).tiers[0], title: '' }} location={s.spec?.template?.storageLocation ?? ''} outside={(() => {
                 const q = places.get(s.spec?.template?.storageLocation ?? '');

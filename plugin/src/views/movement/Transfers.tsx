@@ -13,7 +13,7 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { useVelero } from '../../api/velero';
 import { cleanForDiff } from '../../model/diff';
-import { bytes, dateTime, percent, spanShort } from '../../model/format';
+import { bytes, dateTime, percent, relative, spanShort } from '../../model/format';
 import { transferPhase } from '../../model/phase';
 import { Transfer, TRANSFER_WORDS, TransferKind, waitReason } from '../../model/transfers';
 import { backupHref, hrefFor, useNav } from '../../shell/nav';
@@ -97,11 +97,20 @@ export function TransferTable({ m }: { m: Movement }) {
     },
     { id: 'node', header: 'Node', sort: x => x.node ?? '', cell: x => <Mono>{x.node ?? '—'}</Mono>, minWidth: 900 },
     { id: 'mover', header: 'Data mover', sort: x => x.dataMover ?? '', cell: x => x.dataMover ?? '—', minWidth: 1100 },
+    // Sorted by when it started (the newest first); a separate column says how long it took.
     {
       id: 'time',
-      header: 'Took',
+      header: 'Started',
       sort: x => x.started ?? x.accepted ?? 0,
-      cell: x => (x.started ? (x.finished ? spanShort(x.finished - x.started) : `${spanShort(m.now - x.started)} so far`) : x.accepted ? `accepted ${dateTime(x.accepted, m.now)}` : '—'),
+      cell: x => (x.started ? <span title={dateTime(x.started, m.now)}>{relative(x.started, m.now)}</span> : x.accepted ? `accepted ${dateTime(x.accepted, m.now)}` : '—'),
+      minWidth: 1000,
+    },
+    {
+      id: 'took',
+      header: 'Took',
+      align: 'right',
+      sort: x => (x.started ? (x.finished ?? m.now) - x.started : -1),
+      cell: x => (x.started ? (x.finished ? spanShort(x.finished - x.started) : `${spanShort(m.now - x.started)} so far`) : '—'),
       minWidth: 1000,
     },
     {

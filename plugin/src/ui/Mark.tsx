@@ -87,12 +87,16 @@ export function Glyph({ tone, size = 10, title, color }: { tone: Tone; size?: nu
 }
 
 /** A glyph with its word, inline (tables, lists). */
-export function StateLabel({ tone, children, title }: { tone: Tone; children: React.ReactNode; title?: string }) {
+export function StateLabel({ tone, children, title, wrap }: { tone: Tone; children: React.ReactNode; title?: string; wrap?: boolean }) {
   const t = useTokens();
+  // A state word stays on one line (tables); a sentence wraps, its glyph on the first line, so nothing is cut at 420 px.
+  const sentence = wrap ?? !(typeof children === 'string' && children.length <= 40);
   return (
-    <Box component="span" title={title} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, maxWidth: '100%' }}>
-      <Glyph tone={tone} size={9} />
-      <Box component="span" sx={{ fontSize: t.type.body, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+    <Box component="span" title={title} sx={{ display: 'inline-flex', alignItems: sentence ? 'flex-start' : 'center', gap: 0.75, minWidth: 0, maxWidth: '100%' }}>
+      <Box component="span" sx={{ display: 'inline-flex', flex: 'none', mt: sentence ? '0.45em' : 0 }}>
+        <Glyph tone={tone} size={9} />
+      </Box>
+      <Box component="span" sx={{ fontSize: t.type.body, ...(sentence ? { overflowWrap: 'anywhere' } : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>
         {children}
       </Box>
     </Box>
