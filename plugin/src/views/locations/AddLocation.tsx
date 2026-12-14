@@ -177,7 +177,8 @@ export function AddLocation() {
   const nav = useNav();
   const obc = useApiGroupServed('objectbucket.io');
   const bucketClasses = v.storageClasses.items.filter(isBucketClass);
-  const first = !v.locations.items.length;
+  // The first location becomes the default: only when the list answered and is empty (not while it loads).
+  const first = v.locations.loaded && !v.locations.error && !v.locations.items.length;
   const [s, setS] = React.useState<Simple>({ kind: 's3-compatible', name: first ? 'default' : '', s3Url: '', publicUrl: '', bucket: '', prefix: '', region: '', bucketClass: '' });
   const [typed, setTyped] = React.useState<Typed>(NO_TYPED);
   const [step, setStep] = React.useState<'simple' | 'full'>('simple');

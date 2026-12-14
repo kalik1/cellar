@@ -20,7 +20,7 @@ import { useVelero } from '../../api/velero';
 import { parseCron, typicalGap } from '../../model/cron';
 import { WHERE_WORDS } from '../../model/durability';
 import { count, dateTime, relative, spanShort, spanWords } from '../../model/format';
-import { backupPhase, isRestorable, schedulePhase } from '../../model/phase';
+import { backupPhase, schedulePhase } from '../../model/phase';
 import { buildRack, RackWindow } from '../../model/rack';
 import { backupsOf, backupTime, scheduleRuns, scheduleTtl } from '../../model/runs';
 import { dueEffect, PLAN_LABEL, whenWords } from '../../model/scheduleSpec';
@@ -69,7 +69,8 @@ function ScheduleBand({ s, now }: { s: Schedule; now: number }) {
   const reason = manageReason(v);
   const due = s.spec?.paused ? dueEffect(s, s.spec?.schedule, now) : null;
   const last = backupsOf(s, v.backups.items).pop();
-  const restoreFrom = [...backupsOf(s, v.backups.items)].reverse().find(isRestorable);
+  // Velero restores a schedule's newest Completed backup (mostRecentCompletedBackup): a partly failed one does not count.
+  const restoreFrom = [...backupsOf(s, v.backups.items)].reverse().find(b => b.status?.phase === 'Completed' && !b.metadata.deletionTimestamp);
   const headline = s.status?.phase === 'FailedValidation' ? 'Velero refuses it: no backup runs.' : s.spec?.paused ? 'Paused: no backup runs until you resume it.' : runs.missed.length ? `Missed ${count(runs.missed.length, 'run')} in the last 7 days.` : 'Runs as planned.';
   return (
     <Band label={`Schedule ${name}`}>
@@ -109,7 +110,7 @@ function ScheduleBand({ s, now }: { s: Schedule; now: number }) {
           >
             Back up now
           </LinkAction>
-          <LinkAction to={hrefFor('restores', 'new', undefined, undefined, { schedule: name })} icon="mdi:backup-restore" reason={!restoreFrom ? 'It has no completed backup yet' : v.permissions.createRestore === false ? 'Your role cannot restore (cellar-admin)' : null} sx={bandButton(t)}>
+          <LinkAction to={hrefFor('restores', 'new', undefined, undefined, { schedule: name })} icon="mdi:backup-restore" reason={!restoreFrom ? 'It has no completed backup yet (Velero takes the newest Completed one)' : v.permissions.createRestore === false ? 'Your role cannot restore (cellar-admin)' : null} sx={bandButton(t)}>
             Restore the latest…
           </LinkAction>
           {s.spec?.paused ? (
