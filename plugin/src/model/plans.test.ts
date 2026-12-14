@@ -94,7 +94,8 @@ describe('resuming and changing a schedule', () => {
 
   it('resume and skip are one change', () => {
     expect(resumed(s, true).spec).toMatchObject({ paused: false, skipImmediately: true });
-    expect(resumed(s, false).spec?.skipImmediately).toBeUndefined();
+    // Written either way: unset, the server's --schedule-skip-immediately would decide.
+    expect(resumed(s, false).spec?.skipImmediately).toBe(false);
   });
 
   it('says what Velero would refuse', () => {

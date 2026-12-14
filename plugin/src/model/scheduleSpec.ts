@@ -8,8 +8,11 @@
  *   Resumed, its next run is Next(last backup): when that time has passed,
  *   the next look (within a minute) makes a backup at once.
  * - skipImmediately: true is consumed at the next look: set back to false,
- *   with status.lastSkipped = now, so the next run is Next(now). Unset, the
- *   server's --schedule-skip-immediately decides (false by default).
+ *   with status.lastSkipped = now, so the next run is Next(now). Unset
+ *   (null), the server's --schedule-skip-immediately decides (false by
+ *   default), and Velero writes false back at that look; a schedule made
+ *   paused keeps null until it is resumed. So Resume always writes the
+ *   choice (true or false): what the dialog said is what Velero does.
  * - Changing the schedule's time works the same way: Next(last backup) by
  *   the new time may be past, and the backup starts at once.
  * - useOwnerReferencesInBackup: its backups carry the schedule as owner, so
@@ -81,11 +84,17 @@ export function dueEffect(s: Schedule, text: string | undefined, now: number): D
   return { runsNow: false, dueSince: null, nextIfSkipped, next: due };
 }
 
-/** The Schedule resumed, optionally skipping the run due at once (one patch: both fields). */
+/** Whether Velero skips a run due at once: the schedule's field, else the server's --schedule-skip-immediately. */
+export const skipsImmediately = (s: Schedule | null | undefined, serverDefault: boolean): boolean => s?.spec?.skipImmediately ?? serverDefault;
+
+/**
+ * The Schedule resumed, skipping the run due at once or not (one patch:
+ * both fields). The choice is written either way: left unset, the
+ * server's flag would decide instead.
+ */
 export function resumed(s: Schedule, skip: boolean): Schedule {
   const c: Schedule = JSON.parse(JSON.stringify(s));
-  c.spec = { ...(c.spec ?? {}), paused: false };
-  if (skip) c.spec.skipImmediately = true;
+  c.spec = { ...(c.spec ?? {}), paused: false, skipImmediately: skip };
   return c;
 }
 

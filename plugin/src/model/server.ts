@@ -90,6 +90,8 @@ export interface ServerInfo {
     backupTTLms: number;
     snapshotMoveData: boolean;
     volumesToFsBackup: boolean;
+    /** --schedule-skip-immediately: a resumed (or new) schedule whose skipImmediately is unset skips the run due at once. */
+    scheduleSkipImmediately: boolean;
     csiSnapshotTimeoutMs: number;
     itemOperationTimeoutMs: number;
     uploaderType: string;
@@ -176,6 +178,7 @@ export function serverInfo(d: Obj | null | undefined): ServerInfo {
       backupTTLms: dur('default-backup-ttl', SERVER_DEFAULTS.backupTTLms),
       snapshotMoveData: flagBool(flags, 'default-snapshot-move-data'),
       volumesToFsBackup: flagBool(flags, 'default-volumes-to-fs-backup'),
+      scheduleSkipImmediately: flagBool(flags, 'schedule-skip-immediately'),
       csiSnapshotTimeoutMs: SERVER_DEFAULTS.csiSnapshotTimeoutMs,
       itemOperationTimeoutMs: dur('default-item-operation-timeout', SERVER_DEFAULTS.itemOperationTimeoutMs),
       uploaderType: flagStr(flags, 'uploader-type') ?? SERVER_DEFAULTS.uploaderType,

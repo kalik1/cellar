@@ -10,7 +10,7 @@ import React from 'react';
 import { VeleroData } from '../../api/velero';
 import { dateTime, relative } from '../../model/format';
 import { backupsOf } from '../../model/runs';
-import { dueEffect, paused, PLAN_LABEL, resumed } from '../../model/scheduleSpec';
+import { dueEffect, paused, PLAN_LABEL, resumed, skipsImmediately } from '../../model/scheduleSpec';
 import { Schedule } from '../../model/types';
 import { hrefFor, View } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -58,7 +58,8 @@ export function pauseSchedule(v: VeleroData, s: Schedule) {
 /** Resume: when a run passed while paused, Velero backs up at once; the user chooses whether to skip it. */
 export async function resumeSchedule(v: VeleroData, s: Schedule, now = Date.now()) {
   const e = dueEffect(s, s.spec?.schedule, now);
-  let skip = false;
+  // What Velero would do without a choice: the schedule's field, else the server's flag. The choice is written either way.
+  let skip = skipsImmediately(s, v.server.defaults.scheduleSkipImmediately);
   if (e.runsNow) {
     const r = await confirm({
       title: `Resume ${s.metadata.name}`,
@@ -70,7 +71,10 @@ export async function resumeSchedule(v: VeleroData, s: Schedule, now = Date.now(
       ),
       option: {
         label: 'Skip that backup: start at the next run',
-        help: e.nextIfSkipped ? `The next run is then ${dateTime(e.nextIfSkipped, now)} (${relative(e.nextIfSkipped, now)}). Velero field: skipImmediately.` : undefined,
+        initial: skip,
+        help: `${e.nextIfSkipped ? `The next run is then ${dateTime(e.nextIfSkipped, now)} (${relative(e.nextIfSkipped, now)}). ` : ''}Velero field: skipImmediately${
+          (s.spec?.skipImmediately ?? null) === null ? `; unset, the server's flag would ${v.server.defaults.scheduleSkipImmediately ? 'skip it' : 'not skip it'}` : ''
+        }.`,
       },
       confirm: 'Continue',
     });
@@ -87,7 +91,11 @@ export async function resumeSchedule(v: VeleroData, s: Schedule, now = Date.now(
       e.runsNow && !skip
         ? 'Velero starts a backup from it within a minute (a run passed while it was paused), then follows its schedule.'
         : `Velero follows its schedule again${e.next || e.nextIfSkipped ? `: next run ${dateTime((skip ? e.nextIfSkipped : e.next) ?? 0, now)}` : ''}.`,
-      ...(skip ? ['skipImmediately is set: Velero sets it back to false when it skips the run.'] : []),
+      ...(skip
+        ? ['skipImmediately is set: Velero sets it back to false when it skips the run.']
+        : (s.spec?.skipImmediately ?? null) === null
+        ? ["skipImmediately: false is written: unset, the server's flag would decide."]
+        : []),
     ],
   });
 }

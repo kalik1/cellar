@@ -16,7 +16,7 @@ import React from 'react';
 import { useVelero } from '../../api/velero';
 import { prune, setAt, specProblems } from '../../model/backupSpec';
 import { dateTime, parseGoDuration, relative, spanWords, toGoDuration } from '../../model/format';
-import { dueEffect, newSchedule, PLAN_LABEL, scheduleProblems, whenWords } from '../../model/scheduleSpec';
+import { dueEffect, newSchedule, PLAN_LABEL, scheduleProblems, skipsImmediately, whenWords } from '../../model/scheduleSpec';
 import { scopeWords } from '../../model/scope';
 import { Schedule } from '../../model/types';
 import { METHOD_WORDS, methodOf } from '../../model/volumes';
@@ -58,7 +58,9 @@ export function ScheduleForm({ name }: { name?: string }) {
   const problems = [...own, ...tpl.map(p => ({ field: `spec.template.${p.field}`, text: p.text }))];
   const effect = editing && live && draft.spec?.schedule !== live.spec?.schedule && !draft.spec?.paused ? dueEffect(live, draft.spec?.schedule, now) : null;
   const resumeEffect = editing && live?.spec?.paused && !draft.spec?.paused ? dueEffect(live, draft.spec?.schedule, now) : null;
-  const atOnce = (effect?.runsNow || resumeEffect?.runsNow) && !draft.spec?.skipImmediately;
+  // Unset, the server's --schedule-skip-immediately decides.
+  const skips = skipsImmediately(draft, v.server.defaults.scheduleSkipImmediately);
+  const atOnce = (effect?.runsNow || resumeEffect?.runsNow) && !skips;
   const set = (path: string, x: unknown) => setDraft(setAt(draft, path, x));
   const hooksBlocked = hasHooks(draft.spec?.template?.hooks) && v.permissions.useHooks === false && JSON.stringify(draft.spec?.template?.hooks) !== JSON.stringify(live?.spec?.template?.hooks);
 
@@ -144,7 +146,7 @@ export function ScheduleForm({ name }: { name?: string }) {
                   <TriState
                     value={draft.spec?.skipImmediately}
                     onChange={x => set('spec.skipImmediately', x)}
-                    defaultWords={`The server's default (${v.server.flags['schedule-skip-immediately'] === 'true' || v.server.flags['schedule-skip-immediately'] === true ? 'skip' : 'do not skip'})`}
+                    defaultWords={`The server's default (${v.server.defaults.scheduleSkipImmediately ? 'skip' : 'do not skip'})`}
                     yes="Skip it"
                     no="Do not skip"
                   />
@@ -158,8 +160,8 @@ export function ScheduleForm({ name }: { name?: string }) {
                     ) : (
                       (effect ?? resumeEffect)?.next && (
                         <Box sx={{ fontSize: t.type.small, color: t.muted }}>
-                          Next run after saving: {dateTime((draft.spec?.skipImmediately ? (effect ?? resumeEffect)?.nextIfSkipped : (effect ?? resumeEffect)?.next) ?? now, now)} (
-                          {relative((draft.spec?.skipImmediately ? (effect ?? resumeEffect)?.nextIfSkipped : (effect ?? resumeEffect)?.next) ?? now, now)}).
+                          Next run after saving: {dateTime((skips ? (effect ?? resumeEffect)?.nextIfSkipped : (effect ?? resumeEffect)?.next) ?? now, now)} (
+                          {relative((skips ? (effect ?? resumeEffect)?.nextIfSkipped : (effect ?? resumeEffect)?.next) ?? now, now)}).
                         </Box>
                       )
                     )}
