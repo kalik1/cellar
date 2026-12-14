@@ -129,7 +129,11 @@ export interface VmRow {
   last?: Backup;
   /** The newest backup made for it that holds the VirtualMachine object only (no disk), when newer than `last`. */
   objectOnly?: Backup;
-  /** Velero leaves it out of every backup (velero.io/exclude-from-backup=true on it or its namespace): nothing covers it. */
+  /**
+   * Velero leaves it out of every new backup (velero.io/exclude-from-backup=true on it or its
+   * namespace): no schedule counts as protecting it, and no next run is drawn. Its older backups
+   * stay, with its last recovery point and Restore.
+   */
   excluded: 'object' | 'namespace' | null;
 }
 
@@ -142,19 +146,25 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
       const nsObj = input.namespaces.find(n => n.metadata.name === ns);
       const vmi = input.vmis.find(i => i.metadata.namespace === ns && i.metadata.name === vm.metadata.name) ?? null;
       const excluded = excludedBy(vm, nsObj);
-      if (excluded) return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules: [], backups: [], excluded };
-      const schedules = input.schedules
-        .map(s => ({ schedule: s, cover: vmCoverage(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels, vm, nsObj) }))
-        .filter((x): x is { schedule: Schedule; cover: VmCover } => !!x.cover);
+      // An excluded VM gets no credit for schedules: their next backups leave it out.
+      const schedules = excluded
+        ? []
+        : input.schedules
+            .map(s => ({ schedule: s, cover: vmCoverage(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels, vm, nsObj) }))
+            .filter((x): x is { schedule: Schedule; cover: VmCover } => !!x.cover);
+      // A backup is judged by its own spec, not by the namespace's label as it is now: Velero writes
+      // each namespace labelled velero.io/exclude-from-backup=true into spec.excludedNamespaces when
+      // it starts a backup (backup_controller.go:539), so a backup made while the label was set
+      // excludes the namespace itself. A label on the VM leaves no trace in the backup.
       const backups = input.backups
         .filter(b => !madeBefore(b, vm))
-        .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, nsObj) }))
+        .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, null) }))
         .filter((x): x is { backup: Backup; cover: VmCover } => !!x.cover)
         .map(x => ({ ...x, disks: vmDisksHeld(x.cover, vm, volumesOf(x.backup)) }))
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));
       const last = backups.find(x => x.disks && isRestorable(x.backup))?.backup;
       const objectOnly = backups.find(x => x.cover === 'vm' && !x.disks && isRestorable(x.backup) && (!last || backupTime(x.backup) > backupTime(last)))?.backup;
-      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly, excluded: null };
+      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly, excluded };
     });
 }
 
@@ -178,10 +188,13 @@ export function vmRackRows(rows: VmRow[], opts: { from: number; to: number; now:
     return {
       key: `vm:${r.key}`,
       label: r.vm.metadata.name,
-      detail: `${r.vm.metadata.namespace}${r.schedules.length ? `, in ${r.schedules.map(s => s.schedule.metadata.name).join(', ')}` : ', in no schedule'}`,
+      detail: `${r.vm.metadata.namespace}${
+        r.excluded ? ', left out of new backups' : r.schedules.length ? `, in ${r.schedules.map(s => s.schedule.metadata.name).join(', ')}` : ', in no schedule'
+      }`,
       kind: 'namespace' as const,
       marks,
-      tone: lastT === null ? 'idle' : opts.now - lastT <= 86_400_000 ? 'ok' : 'warn',
+      // Left out: its recovery points only age from here.
+      tone: lastT === null ? 'idle' : r.excluded ? 'warn' : opts.now - lastT <= 86_400_000 ? 'ok' : 'warn',
       state: lastT === null ? 'no recovery point' : 'recovery point kept',
       missed: 0,
     };

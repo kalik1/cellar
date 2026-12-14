@@ -1,6 +1,7 @@
 /*
- * The reasons a control is disabled for a role, worded once: the same
- * action says the same thing on every screen (DESIGN.md §7).
+ * The reasons a control is disabled (for a role, or for the object it
+ * acts on), worded once: the same action says the same thing on every
+ * screen (DESIGN.md §7).
  */
 
 export const BACKUP_REASON = 'Your role cannot create backups (cellar-operator)';
@@ -8,3 +9,23 @@ export const BACKUP_REASON = 'Your role cannot create backups (cellar-operator)'
 export const CONFIGMAPS_ROLE = "a RoleBinding of cellar-viewer-velero-ns in Velero's namespace";
 
 export const RESTORE_REASON = 'Your role cannot restore (cellar-admin: a restore can create any object in the cluster)';
+
+/** The label that makes Velero leave an object out of every backup (backup_controller.go, item_backupper.go). */
+export const EXCLUDE_LABEL = 'velero.io/exclude-from-backup=true';
+
+/** Where the exclude label is set, in words: "on the VM", "on its namespace shop". */
+export function excludeWhere(excluded: 'object' | 'namespace', thing: string, ns: string): string {
+  return excluded === 'object' ? `on the ${thing}` : `on its namespace ${ns}`;
+}
+
+/**
+ * What a VM Velero leaves out still has (one sentence pair for the VM
+ * screens and the details section). Velero writes a labelled namespace
+ * into the backup's spec.excludedNamespaces, so those backups are not
+ * counted; a label on the VM leaves no trace in a backup.
+ */
+export function vmExcludedNote(excluded: 'object' | 'namespace'): string {
+  return excluded === 'namespace'
+    ? 'Its schedules no longer protect it; remove the label to back it up again. Backups made while the label was set leave the namespace out and are not counted here; the older ones still hold it.'
+    : 'Its schedules no longer protect it; remove the label to back it up again. A backup made while the label was set does not hold it, and Cellar cannot tell which ones those are: restore from one made before the label.';
+}

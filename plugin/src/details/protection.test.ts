@@ -31,7 +31,7 @@ describe('protectionOf (details sections)', () => {
     expect(protectionOf(late, backups, schedules).last).toBeUndefined();
   });
 
-  it('Velero leaves out an object labelled velero.io/exclude-from-backup=true, or one in a namespace so labelled', () => {
+  it('Velero leaves out a PVC labelled velero.io/exclude-from-backup=true, or one in a namespace so labelled', () => {
     const pvc = (labels?: Record<string, string>) => obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'shop', labels } });
     const own = protectionOf(pvc({ 'velero.io/exclude-from-backup': 'true' }), backups, schedules);
     expect(own).toMatchObject({ excluded: 'object', schedules: [] });
@@ -39,10 +39,20 @@ describe('protectionOf (details sections)', () => {
     const inNs = protectionOf(pvc(), backups, schedules, ns('shop', { 'velero.io/exclude-from-backup': 'true' }));
     expect(inNs).toMatchObject({ excluded: 'namespace', schedules: [] });
     expect(inNs.last).toBeUndefined();
-    const vm = obj('VirtualMachine', 'vm1', { apiVersion: 'kubevirt.io/v1', metadata: { name: 'vm1', namespace: 'shop' } });
-    const vmBackup = backup('vm1-1', { at: '2026-12-14T04:00:00Z', ns: ['shop'], labels: { 'cellar.magesgate.com/vm': 'vm1', 'cellar.magesgate.com/vm-namespace': 'shop' } });
-    expect(protectionOf(vm, [vmBackup], [], ns('shop', { 'velero.io/exclude-from-backup': 'true' })).last).toBeUndefined();
     expect(protectionOf(pvc(), backups, schedules, ns('shop')).excluded).toBeNull();
+  });
+
+  it('a VM Velero leaves out keeps its older recovery points; no schedule counts', () => {
+    const vm = (labels?: Record<string, string>) => obj('VirtualMachine', 'vm1', { apiVersion: 'kubevirt.io/v1', metadata: { name: 'vm1', namespace: 'shop', labels } });
+    const vmBackup = backup('vm1-1', { at: '2026-12-14T04:00:00Z', ns: ['shop'], labels: { 'cellar.magesgate.com/vm': 'vm1', 'cellar.magesgate.com/vm-namespace': 'shop' } });
+    // Made while the namespace was labelled: Velero wrote it into the backup's excludedNamespaces.
+    const whileLabelled = backup('shop-3', { at: '2026-12-14T05:00:00Z', ns: ['shop'], spec: { excludedNamespaces: ['shop'] } });
+    const inNs = protectionOf(vm(), [vmBackup, whileLabelled, ...backups], schedules, ns('shop', { 'velero.io/exclude-from-backup': 'true' }));
+    expect(inNs).toMatchObject({ excluded: 'namespace', schedules: [] });
+    expect(inNs.last?.metadata.name).toBe('vm1-1');
+    const own = protectionOf(vm({ 'velero.io/exclude-from-backup': 'true' }), backups, schedules, ns('shop'));
+    expect(own).toMatchObject({ excluded: 'object', schedules: [] });
+    expect(own.last?.metadata.name).toBe('shop-1');
   });
 
   it('a VM: a backup made for it without its disks is not its recovery point', () => {

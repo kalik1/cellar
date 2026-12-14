@@ -32,7 +32,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
-import { BACKUP_REASON, RESTORE_REASON } from '../../ui/reasons';
+import { BACKUP_REASON, EXCLUDE_LABEL, excludeWhere, RESTORE_REASON, vmExcludedNote } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from '../overview/useWindow';
 import { backUpVm, restoreVm } from './actions';
@@ -100,13 +100,15 @@ function VmsHome() {
   }, [rows, now, win, v.backups.items, v.server.defaults.backupTTLms]);
   const recent = rows.filter(r => r.last && now - backupTime(r.last) <= 86_400_000).length;
   const noAgent = rows.filter(r => r.freeze === 'no-agent' || r.freeze === 'skipped').length;
-  const tone = !plugin || (rows.length && !recent) ? 'err' : recent < rows.length || noAgent ? 'warn' : 'ok';
+  const left = rows.filter(r => r.excluded).length;
+  const tone = !plugin || (rows.length && !recent) ? 'err' : recent < rows.length || noAgent || left ? 'warn' : 'ok';
   const sentence = !rows.length
     ? 'No virtual machine in this cluster.'
     : `${recent === rows.length ? (rows.length === 1 ? 'The virtual machine has' : `All ${rows.length} virtual machines have`) : `${recent} of ${rows.length} virtual machines have`} a recovery point from the last 24 hours.`;
   const more = [
     !plugin ? 'Velero has no KubeVirt plugin: a backup made for one VM holds the VM object only, so Back up this VM backs up its namespace instead.' : '',
     noAgent ? `${noAgent === 1 ? 'One VM is' : `${noAgent} VMs are`} not frozen during snapshots: crash-consistent copies.` : '',
+    left ? `${left === 1 ? 'One VM is' : `${left} VMs are`} left out of every new backup (${EXCLUDE_LABEL}).` : '',
   ].filter(Boolean);
   return (
     <Page>
@@ -227,7 +229,11 @@ function VmTable({ rows, now }: { rows: VmRow[]; now: number }) {
       header: 'Protected by',
       sort: r => r.schedules.length,
       cell: r =>
-        r.schedules.length ? (
+        r.excluded ? (
+          <StateLabel tone="warn" wrap>
+            Left out of new backups: {EXCLUDE_LABEL} {excludeWhere(r.excluded, 'VM', r.vm.metadata.namespace ?? '')}
+          </StateLabel>
+        ) : r.schedules.length ? (
           <Box sx={{ whiteSpace: 'normal' }}>
             {r.schedules.map(s => (
               <Box key={s.schedule.metadata.name}>
@@ -246,10 +252,6 @@ function VmTable({ rows, now }: { rows: VmRow[]; now: number }) {
               </Box>
             ))}
           </Box>
-        ) : r.excluded ? (
-          <StateLabel tone="warn" wrap title={`velero.io/exclude-from-backup=true on ${r.excluded === 'object' ? 'the VM' : 'its namespace'}`}>
-            Velero leaves it out ({r.excluded === 'object' ? 'its label' : "its namespace's label"})
-          </StateLabel>
         ) : (
           <StateLabel tone="warn">No schedule</StateLabel>
         ),
@@ -358,6 +360,11 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
         </>
       }
     >
+      {r.excluded && (
+        <Notice tone="warn" title="Velero leaves this VM out of every new backup">
+          <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(r.excluded, 'VM', ns)}. {vmExcludedNote(r.excluded)}
+        </Notice>
+      )}
       {!plugin && (
         <Notice tone="err" title="Velero runs without the KubeVirt plugin">
           A backup made for this VM would hold the VM object only, without its disks and running instance: Back up this VM backs up its whole namespace instead, which holds its
@@ -370,7 +377,18 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
             labelWidth={200}
             rows={[
               ['Last recovery point', lastWords(r, now)],
-              ['Protected by', r.schedules.length ? r.schedules.map(s => s.schedule.metadata.name).join(', ') : 'No schedule'],
+              [
+                'Protected by',
+                r.excluded ? (
+                  <StateLabel key="p" tone="warn" wrap>
+                    No schedule: left out of new backups
+                  </StateLabel>
+                ) : r.schedules.length ? (
+                  r.schedules.map(s => s.schedule.metadata.name).join(', ')
+                ) : (
+                  'No schedule'
+                ),
+              ],
               ['Disks', <StateLabel key="d" tone={d.tone} wrap>{d.words}</StateLabel>],
               d.problems.length ? ['Why', d.problems.join('; ')] : null,
               ['Claims', r.claims.length ? <Mono key="c">{r.claims.join(', ')}</Mono> : 'none'],

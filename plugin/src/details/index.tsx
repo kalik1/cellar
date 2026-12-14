@@ -26,6 +26,7 @@ import { METHOD_WORDS } from '../model/volumes';
 import { backupHref, hrefFor, newBackupHref, restoreFromHref } from '../shell/nav';
 import { LinkAction, Mono, RLink } from '../ui/kit';
 import { StateLabel } from '../ui/Mark';
+import { EXCLUDE_LABEL, excludeWhere, vmExcludedNote } from '../ui/reasons';
 import { useTokens } from '../ui/useTokens';
 import { protectionOf } from './protection';
 
@@ -62,7 +63,8 @@ function BackupsSection({ obj }: { obj: Obj }) {
   const onlySnap = p.last && p.last.spec?.snapshotMoveData === false && p.last.spec?.snapshotVolumes !== false && !p.last.spec?.defaultVolumesToFsBackup;
   const now = Date.now();
   const what = obj.kind === 'Namespace' ? 'this namespace' : obj.kind === 'PersistentVolumeClaim' ? 'this volume' : 'this virtual machine';
-  if (p.excluded)
+  // A VM Velero leaves out keeps its older recovery points (protectionOf): the section says why, then shows them.
+  if (p.excluded && obj.kind !== 'VirtualMachine')
     return (
       <CommonComponents.SectionBox title="Backups">
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
@@ -80,24 +82,30 @@ function BackupsSection({ obj }: { obj: Obj }) {
   return (
     <CommonComponents.SectionBox title="Backups">
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
-        <Box>
-          <Box component="span" sx={{ color: t.muted }}>Protected by: </Box>
-          {p.schedules.some(x => !x.paused) ? (
-            p.schedules.map((x, i) => (
-              <React.Fragment key={x.s.metadata.name}>
-                {i > 0 && ', '}
-                <RLink to={hrefFor('schedules', x.s.metadata.name)}>{x.s.metadata.name}</RLink> ({templateMethod(x.s).toLowerCase()}
-                {x.part ? ', part of the namespace' : ''}
-                {x.paused ? ', paused' : ''})
-              </React.Fragment>
-            ))
-          ) : (
-            <StateLabel tone="warn">
-              no schedule backs up {what}
-              {p.schedules.length ? ` (${p.schedules.map(x => x.s.metadata.name).join(', ')} paused)` : ''}
-            </StateLabel>
-          )}
-        </Box>
+        {p.excluded ? (
+          <StateLabel tone="warn" wrap>
+            Velero leaves {what} out of every new backup: <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(p.excluded, 'VM', p.ns)}. {vmExcludedNote(p.excluded)}
+          </StateLabel>
+        ) : (
+          <Box>
+            <Box component="span" sx={{ color: t.muted }}>Protected by: </Box>
+            {p.schedules.some(x => !x.paused) ? (
+              p.schedules.map((x, i) => (
+                <React.Fragment key={x.s.metadata.name}>
+                  {i > 0 && ', '}
+                  <RLink to={hrefFor('schedules', x.s.metadata.name)}>{x.s.metadata.name}</RLink> ({templateMethod(x.s).toLowerCase()}
+                  {x.part ? ', part of the namespace' : ''}
+                  {x.paused ? ', paused' : ''})
+                </React.Fragment>
+              ))
+            ) : (
+              <StateLabel tone="warn">
+                no schedule backs up {what}
+                {p.schedules.length ? ` (${p.schedules.map(x => x.s.metadata.name).join(', ')} paused)` : ''}
+              </StateLabel>
+            )}
+          </Box>
+        )}
         <Box>
           <Box component="span" sx={{ color: t.muted }}>Last recovery point: </Box>
           {p.last ? (

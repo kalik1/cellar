@@ -311,7 +311,13 @@ plugin/
   `vmDisksHeld`, for the VM list, its rack and the details section: a
   recovery point holds the VM's disks), and Back up this VM backs up the
   namespace instead. "A restore may import a DataVolume again" is read
-  from KubeVirt's code, not verified here (no CDI on the devlab). The VM screens were run against
+  from KubeVirt's code, not verified here (no CDI on the devlab).
+  A VM Velero leaves out (`velero.io/exclude-from-backup=true` on it or its
+  namespace) keeps its older recovery points and Restore, and no schedule
+  counts as protecting it. Velero writes a labelled namespace into each
+  backup's `spec.excludedNamespaces`, so those backups are not counted; a
+  label on the VM leaves no trace in a backup, so one made while it is set
+  is still listed (the VM screens say so). The VM screens were run against
   KubeVirt 1.9.1's CRDs without a controller: what a running KubeVirt adds
   (status, launcher pods, the plugin's graph, guest freeze) is not.
 - Headlamp 0.46's custom resource page does not render plugin sections:

@@ -151,11 +151,31 @@ describe('virtual machines', () => {
     expect(none.choices[0].reason).toMatch(/EnableCSI/);
   });
 
-  it('a VM Velero leaves out (its label, or its namespace\'s) has no schedule and no recovery point', () => {
+  it('a VM Velero leaves out (its label, or its namespace\'s) keeps its older backups, and no schedule counts', () => {
     const labelled = { ...vm('db'), metadata: { ...vm('db').metadata, labels: { 'velero.io/exclude-from-backup': 'true' } } };
-    const input = { vmis: [], schedules: [schedule('nightly', '0 2 * * *', { created: '2026-12-01T00:00:00Z', ns: ['vms'] })], backups: [backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] })] };
-    expect(vmRows({ ...input, vms: [labelled], namespaces: [ns('vms')] })[0]).toMatchObject({ excluded: 'object', schedules: [], backups: [] });
-    expect(vmRows({ ...input, vms: [vm('db')], namespaces: [ns('vms', { 'velero.io/exclude-from-backup': 'true' })] })[0]).toMatchObject({ excluded: 'namespace', backups: [] });
-    expect(vmRows({ ...input, vms: [vm('db')], namespaces: [ns('vms')] })[0].excluded).toBeNull();
+    // Velero writes a labelled namespace into the backup's excludedNamespaces when it starts it (backup_controller.go:539).
+    const whileLabelled = backup('vms-2', { at: '2026-12-14T02:00:00Z', ns: ['vms'], spec: { excludedNamespaces: ['vms'] } });
+    const input = {
+      vmis: [],
+      schedules: [schedule('nightly', '0 2 * * *', { created: '2026-12-01T00:00:00Z', ns: ['vms'] })],
+      backups: [backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] }), whileLabelled],
+    };
+    const later = backup('vms-3', { at: '2026-12-14T03:00:00Z', ns: ['vms'] });
+    const own = vmRows({ ...input, backups: [...input.backups, later], vms: [labelled], namespaces: [ns('vms')] })[0];
+    expect(own).toMatchObject({ excluded: 'object', schedules: [] });
+    // A label on the VM leaves no trace in a backup: the newest is the last recovery point (vms-2 left the namespace out).
+    expect(own.backups.map(b => b.backup.metadata.name)).toEqual(['vms-3', 'vms-1']);
+    expect(own.last?.metadata.name).toBe('vms-3');
+    const inNs = vmRows({ ...input, vms: [vm('db')], namespaces: [ns('vms', { 'velero.io/exclude-from-backup': 'true' })] })[0];
+    expect(inNs).toMatchObject({ excluded: 'namespace', schedules: [] });
+    expect(inNs.backups.map(b => b.backup.metadata.name)).toEqual(['vms-1']);
+    expect(inNs.last?.metadata.name).toBe('vms-1');
+    const plain = vmRows({ ...input, vms: [vm('db')], namespaces: [ns('vms')] })[0];
+    expect(plain.excluded).toBeNull();
+    expect(plain.schedules.map(s => s.schedule.metadata.name)).toEqual(['nightly']);
+    // The rack: the kept marks, no next run, and a warning tone even with a recovery point of the last hour.
+    const rack = vmRackRows([inNs], { from: T('2026-12-13T00:00:00Z'), to: T('2026-12-15T03:00:00Z'), now: T('2026-12-13T03:00:00Z'), allBackups: input.backups, defaultTtlMs: 30 * 86_400_000 })[0];
+    expect(rack.marks.map(m => m.kind)).toEqual(['backup']);
+    expect(rack).toMatchObject({ tone: 'warn', detail: 'vms, left out of new backups' });
   });
 });
