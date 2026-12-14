@@ -26,7 +26,7 @@ import { kget } from '../../api/client';
 import { useApiGroupServed } from '../../api/discovery';
 import { useVelero } from '../../api/velero';
 import { addedLocationPlace, WHERE_MEANING, WHERE_WORDS } from '../../model/durability';
-import { bucketClaim, fromBucketClaim, isBucketClass, Kind, locationProblems, newLocation } from '../../model/locationSpec';
+import { bucketClaim, claimChoices, fromBucketClaim, isBucketClass, Kind, locationProblems, newLocation } from '../../model/locationSpec';
 import { BackupStorageLocation, Obj } from '../../model/types';
 import { hrefFor, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -55,7 +55,19 @@ interface Simple {
 function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: Partial<Simple>) => void; onRead: (r: { s3Url: string; bucket: string; region: string }) => void; typed: Typed; setTyped: (t: Typed) => void }) {
   const t = useTokens();
   const v = useVelero();
-  const claimName = `${s.name || 'velero'}-bucket`;
+  // A claim made here is named after the location; an existing one (made before, also by a page that was reloaded) is chosen.
+  const [existing, setExisting] = React.useState('');
+  const claimName = existing || `${s.name || 'velero'}-bucket`;
+  const [claims, setClaims] = React.useState<Obj[]>([]);
+  React.useEffect(() => {
+    let alive = true;
+    kget<{ items?: Obj[] }>(`/apis/objectbucket.io/v1alpha1/namespaces/${v.ns}/objectbucketclaims`)
+      .then(l => alive && setClaims(l.items ?? []))
+      .catch(() => alive && setClaims([]));
+    return () => {
+      alive = false;
+    };
+  }, [v.ns]);
   const [claim, setClaim] = React.useState<Obj | null>(null);
   const [state, setState] = React.useState<'idle' | 'waiting' | 'bound' | 'error'>('idle');
   const [message, setMessage] = React.useState('');
@@ -129,6 +141,22 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
       <Field label="Bucket class" help="A StorageClass of Rook's bucket provisioner.">
         <SelectInput value={s.bucketClass} onChange={x => set({ bucketClass: x ?? '' })} options={classes.map(c => ({ value: c, label: c }))} empty={classes.length ? 'Choose one' : 'None in this cluster'} />
       </Field>
+      {state === 'idle' && claimChoices(claims, classes).length > 0 && (
+        <Field label="Or an existing claim" help="A bucket claim already in Velero's namespace, for example one made before this page was reloaded: Cellar reads its address and keys.">
+          <SelectInput
+            value={existing}
+            onChange={x => {
+              const c = claimChoices(claims, classes).find(o => o.value === x);
+              if (!c) return;
+              setExisting(c.value);
+              set({ bucketClass: c.storageClass });
+              setState('waiting');
+            }}
+            options={claimChoices(claims, classes).map(o => ({ value: o.value, label: o.label }))}
+            empty="Choose one"
+          />
+        </Field>
+      )}
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
         <Action variant="contained" onClick={create} reason={
             !s.name
@@ -136,7 +164,9 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
               : !s.bucketClass
               ? 'Choose a bucket class'
               : state !== 'idle'
-              ? 'Created'
+              ? existing
+                ? `Using the claim ${existing}`
+                : 'Created'
               : v.permissions.manageBucketClaims === false
               ? "Your role cannot make bucket claims in Velero's namespace (cellar-admin)"
               : null

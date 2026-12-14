@@ -223,6 +223,18 @@ export function fromBucketClaim(data: Record<string, string> | undefined): { s3U
 export const isBucketClass = (sc: Obj) => /\.ceph\.rook\.io\/bucket$/.test(String((sc as any).provisioner ?? ''));
 
 /** The ObjectBucketClaim for a new location's bucket. */
+/** The bucket claims a new location can start from: those of Rook's bucket classes, by name. */
+export function claimChoices(claims: Obj[], bucketClasses: string[]): { value: string; label: string; storageClass: string }[] {
+  return claims
+    .filter(c => bucketClasses.includes(String((c as any).spec?.storageClassName ?? '')))
+    .map(c => {
+      const storageClass = String((c as any).spec.storageClassName);
+      const phase = (c as any).status?.phase ?? 'not bound yet';
+      return { value: c.metadata.name, label: `${c.metadata.name} (${phase}, ${storageClass})`, storageClass };
+    })
+    .sort((a, b) => a.value.localeCompare(b.value));
+}
+
 export function bucketClaim(name: string, namespace: string, storageClass: string): Obj {
   return {
     apiVersion: 'objectbucket.io/v1alpha1',

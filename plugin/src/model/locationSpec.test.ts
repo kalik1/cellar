@@ -1,4 +1,4 @@
-import { bucketClashes, cleanConfig, configProblems, corsCommand, credentialsFile, credentialsSecret, defaultChange, dependents, fromBucketClaim, isBucketClass, locationProblems, newLocation } from './locationSpec';
+import { bucketClashes, claimChoices, cleanConfig, configProblems, corsCommand, credentialsFile, credentialsSecret, defaultChange, dependents, fromBucketClaim, isBucketClass, locationProblems, newLocation } from './locationSpec';
 import { backup, location } from './testing';
 
 describe('a new S3 location, as the AWS plugin v1.15.0 needs it', () => {
@@ -104,5 +104,17 @@ describe('locations of the same bucket', () => {
     expect(bucketClashes(at('a', 'p1'), [at('b', 'p2')])).toEqual([]);
     expect(bucketClashes(at('a', 'p'), [at('b', undefined, 'other-bucket')])).toEqual([]);
     expect(bucketClashes(at('a', 'p'), [at('b', undefined, 'velero', 'https://s3.elsewhere.org')])).toEqual([]);
+  });
+});
+
+describe('claimChoices (Use an existing bucket claim)', () => {
+  const claim = (name: string, sc: string, phase?: string) =>
+    ({ apiVersion: 'objectbucket.io/v1alpha1', kind: 'ObjectBucketClaim', metadata: { name, namespace: 'velero' }, spec: { storageClassName: sc }, status: phase ? { phase } : undefined } as any);
+  it("lists the claims of Rook's bucket classes, by name, with their phase and class", () => {
+    const out = claimChoices([claim('z-bucket', 'rook-bucket', 'Bound'), claim('other', 'nfs-buckets', 'Bound'), claim('a-bucket', 'rook-bucket')], ['rook-bucket']);
+    expect(out).toEqual([
+      { value: 'a-bucket', label: 'a-bucket (not bound yet, rook-bucket)', storageClass: 'rook-bucket' },
+      { value: 'z-bucket', label: 'z-bucket (Bound, rook-bucket)', storageClass: 'rook-bucket' },
+    ]);
   });
 });
