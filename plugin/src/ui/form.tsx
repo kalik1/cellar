@@ -219,6 +219,8 @@ export function KeyValueInput({ value, onChange, keyLabel = 'Key', valueLabel = 
           value={draft[1]}
           onChange={e => setDraft([draft[0], e.target.value])}
           onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), add())}
+          // A pair typed in full is kept when the field is left, not only with Enter or +.
+          onBlur={() => draft[0].trim() && draft[1].trim() && add()}
           inputProps={{ 'aria-label': valueLabel, spellCheck: false }}
           sx={{ flex: 1 }}
         />

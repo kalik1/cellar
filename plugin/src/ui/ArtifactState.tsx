@@ -22,6 +22,13 @@ export function ArtifactGate({ state, what, children }: { state: ArtifactState; 
         <CircularProgress size={16} /> Reading {what}…
       </Box>
     );
+  // Only the role stands in the way: say so calmly; trying again would not help.
+  if (state.error && state.error.reasons.length > 0 && state.error.reasons.every(r => r.via === 'role'))
+    return (
+      <Notice tone="idle" title={`Reading ${what} needs the cellar-admin role`}>
+        {state.error.reasons.map(r => r.text).join(' ')}
+      </Notice>
+    );
   if (state.error)
     return (
       <Notice tone="warn" title={`Cellar could not read ${what}`} action={<Action onClick={state.reload}>Try again</Action>}>

@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography';
 import React from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { Tone } from '../model/phase';
-import { STATE, stateText, tabular } from './tokens';
+import { focusRing, STATE, stateText, tabular } from './tokens';
 import { useTokens } from './useTokens';
 
 /* ----------------------------------------------------------------- page */
@@ -230,6 +230,7 @@ export function Notice({
 
 /** A button with an optional reason when disabled (shown as its tooltip). */
 export function Action({ icon, children, reason, disabled, ...rest }: ButtonProps & { icon?: string; reason?: string | null }) {
+  const t = useTokens();
   const off = disabled || !!reason;
   const btn = (
     <Button
@@ -243,9 +244,12 @@ export function Action({ icon, children, reason, disabled, ...rest }: ButtonProp
       {children}
     </Button>
   );
+  // A disabled button takes no focus: the span does, so a keyboard user reads the reason too.
   return reason ? (
     <Tooltip title={reason}>
-      <span>{btn}</span>
+      <Box component="span" tabIndex={0} sx={{ display: 'inline-flex', borderRadius: '4px', ...focusRing(t) }}>
+        {btn}
+      </Box>
     </Tooltip>
   ) : (
     btn

@@ -30,6 +30,7 @@ export function artifactContext(v: VeleroData, b: Backup): ArtifactContext {
     ns: v.ns,
     location: v.locations.items.find(l => l.metadata.name === b.spec?.storageLocation) ?? null,
     can: { download: v.permissions.download !== false, exec: v.permissions.exec !== false },
+    known: v.permissions.download !== null && v.permissions.exec !== null,
   };
 }
 

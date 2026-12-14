@@ -28,6 +28,8 @@ export interface ArtifactContext {
   /** The storage location the backup (or the restore's backup) lives in. */
   location: BackupStorageLocation | null;
   can: { download: boolean; exec: boolean };
+  /** The role's answers are in (false while Cellar still asks): nothing is read before, so no request is refused. */
+  known?: boolean;
 }
 
 export interface Artifact {
@@ -284,9 +286,13 @@ export interface ArtifactState {
 export function useArtifact(ctx: ArtifactContext | null, kind: DownloadTargetKind, name: string, enabled = true): ArtifactState {
   const [gen, setGen] = React.useState(0);
   const [st, setSt] = React.useState<{ loading: boolean; data: Artifact | null; error: ArtifactUnavailable | null }>({ loading: false, data: null, error: null });
-  const sig = ctx ? `${ctx.ns}|${ctx.location?.metadata.name}|${ctx.can.download}|${ctx.can.exec}` : '';
+  const sig = ctx ? `${ctx.ns}|${ctx.location?.metadata.name}|${ctx.can.download}|${ctx.can.exec}|${ctx.known !== false}` : '';
   React.useEffect(() => {
     if (!ctx || !enabled) return;
+    if (ctx.known === false) {
+      setSt({ loading: true, data: null, error: null });
+      return;
+    }
     let alive = true;
     setSt({ loading: true, data: null, error: null });
     readArtifact(ctx, kind, name).then(
