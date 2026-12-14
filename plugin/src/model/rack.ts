@@ -11,7 +11,7 @@
  */
 
 import { cronWords } from './cron';
-import { ms } from './format';
+import { lowerFirst, ms } from './format';
 import { backupPhase, isBackupRunning, isBackupWaiting, isRestorable, locationPhase, schedulePhase, Tone, worst } from './phase';
 import { backupTime, scheduleRuns, scheduleTtl } from './runs';
 import { coverage } from './scope';
@@ -282,7 +282,7 @@ export function verdict(input: RackInput, rows: RackRow[]): Verdict {
   }
   const handFailed = backups.filter(b => !b.metadata.labels?.[LABELS.scheduleName] && now - backupTime(b) <= 86_400_000 && ['err', 'warn'].includes(backupPhase(b).tone));
   if (handFailed.length) {
-    problems.push(handFailed.length === 1 ? `Backup ${handFailed[0].metadata.name} ${backupPhase(handFailed[0]).word.toLowerCase()}.` : `${handFailed.length} backups made by hand did not complete.`);
+    problems.push(handFailed.length === 1 ? `Backup ${handFailed[0].metadata.name}: ${lowerFirst(backupPhase(handFailed[0]).word)}.` : `${handFailed.length} backups made by hand did not complete.`);
     tones.push(worst(handFailed.map(b => backupPhase(b).tone)));
   }
   if (input.whereOf && recent.length) {
@@ -303,4 +303,16 @@ export function buildRack(input: RackInput): Rack {
   const scheduleView = scheduleRows(input, from, to);
   const rows = input.group === 'namespace' ? namespaceRows(input, from, to) : scheduleView;
   return { from, to, now: input.now, window: input.window, rows, verdict: verdict(input, scheduleView) };
+}
+
+/**
+ * The window when the user has not chosen one: 24 hours when every
+ * backup is younger than a day or a schedule runs hourly or more often,
+ * else 7 days.
+ */
+export function autoWindow(backups: Backup[], schedules: Schedule[], now: number, gapOf: (s: Schedule) => number): RackWindow {
+  const oldest = Math.min(...backups.map(backupTime), now);
+  if (now - oldest <= WINDOW_MS['24h']) return '24h';
+  if (schedules.some(s => !s.spec?.paused && gapOf(s) <= 3_600_000)) return '24h';
+  return '7d';
 }

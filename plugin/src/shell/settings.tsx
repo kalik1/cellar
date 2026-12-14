@@ -13,13 +13,14 @@ export type RackGroup = 'schedule' | 'namespace';
 export interface Settings {
   /** Velero's namespace; empty = found by Cellar. */
   namespace: string;
-  rackWindow: RackWindow;
+  /** '' = chosen by Cellar from the backups and schedules. */
+  rackWindow: RackWindow | '';
   rackGroup: RackGroup;
   /** Show Velero's field names and the YAML details. */
   details: boolean;
 }
 
-const DEFAULTS: Settings = { namespace: '', rackWindow: '7d', rackGroup: 'schedule', details: false };
+const DEFAULTS: Settings = { namespace: '', rackWindow: '', rackGroup: 'schedule', details: false };
 const KEY = 'cellar.settings';
 
 function load(): Settings {

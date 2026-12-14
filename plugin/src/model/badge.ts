@@ -5,7 +5,7 @@
  * app-bar badge computes it on every Headlamp page from two lists.
  */
 
-import { ms } from './format';
+import { lowerFirst, ms } from './format';
 import { backupPhase, isBackupRunning, isBackupWaiting, locationPhase, Tone, worst } from './phase';
 import { Backup, BackupStorageLocation, LABELS } from './types';
 
@@ -57,7 +57,7 @@ export function summarize(backups: Backup[], locations: BackupStorageLocation[],
     }
     if (p.tone === 'err' || p.tone === 'warn') {
       const who = b.metadata.labels?.[LABELS.scheduleName] ?? b.metadata.name;
-      lines.push(`${who}: ${p.word.toLowerCase()}`);
+      lines.push(`${who}: ${lowerFirst(p.word)}`);
       tones.push(p.tone);
     } else tones.push(p.tone);
   }

@@ -153,3 +153,8 @@ export function percent(done: number | null | undefined, total: number | null | 
   if (!total || total <= 0 || done === null || done === undefined) return null;
   return Math.max(0, Math.min(100, (done / total) * 100));
 }
+
+/** The first letter in lower case, the rest as is ("Refused by Velero" → "refused by Velero"). */
+export function lowerFirst(s: string): string {
+  return s ? s[0].toLowerCase() + s.slice(1) : s;
+}

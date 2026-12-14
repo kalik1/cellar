@@ -1,4 +1,4 @@
-import { coverage, globRegExp, isWholeCluster, picksObjects, scopeWords } from './scope';
+import { coverage, globRegExp, isWholeCluster, picksObjects, scopeWords, userSpec } from './scope';
 import { ns } from './testing';
 
 describe('scope', () => {
@@ -18,6 +18,8 @@ describe('scope', () => {
     expect(coverage({ includedNamespaces: ['shop'], labelSelector: { matchLabels: { app: 'db' } } }, 'shop')).toBe('part');
     expect(coverage({ includedNamespaces: ['shop'], includedNamespaceScopedResources: ['*'] }, 'shop')).toBe('all');
     expect(coverage({ includedNamespaces: ['shop'], excludedResources: ['secrets'] }, 'shop')).toBe('part');
+    // What Velero writes into every spec by itself is not a choice.
+    expect(coverage({ includedNamespaces: ['shop'], excludedNamespaceScopedResources: ['volumesnapshots.snapshot.storage.k8s.io'] }, 'shop')).toBe('all');
     expect(coverage({ includedNamespaces: ['*'] }, 'shop', ns('shop', { 'velero.io/exclude-from-backup': 'true' }))).toBe('none');
   });
 
@@ -26,6 +28,10 @@ describe('scope', () => {
     expect(isWholeCluster({ includedNamespaces: ['*'], excludedNamespaces: ['x'] })).toBe(false);
     expect(picksObjects({ labelSelector: { matchLabels: {} } })).toBe(false);
     expect(picksObjects({ orLabelSelectors: [{ matchLabels: { a: 'b' } }] })).toBe(true);
+  });
+
+  it('drops what Velero wrote by itself', () => {
+    expect(userSpec({ excludedClusterScopedResources: ['volumesnapshotcontents.snapshot.storage.k8s.io'], excludedResources: ['secrets'] })).toEqual({ excludedResources: ['secrets'] });
   });
 
   it('says the scope in words', () => {

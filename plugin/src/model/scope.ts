@@ -30,6 +30,15 @@ export function globRegExp(pattern: string): RegExp {
 
 export const matchesAny = (name: string, patterns: string[] | undefined) => (patterns ?? []).some(p => globRegExp(p).test(name));
 
+/**
+ * Resources Velero excludes from every backup by itself and writes into
+ * the spec (backup_controller.go autoExclude…): they say nothing about what
+ * the user picked.
+ */
+export const AUTO_EXCLUDED = ['volumesnapshots.snapshot.storage.k8s.io', 'volumesnapshotcontents.snapshot.storage.k8s.io'];
+
+const userExcluded = (l?: string[]) => (l ?? []).filter(r => !AUTO_EXCLUDED.includes(r));
+
 /** The spec picks objects inside namespaces (labels, resource filters), so a namespace is only partly saved. */
 export function picksObjects(spec: BackupSpec | undefined): boolean {
   if (!spec) return false;
@@ -38,7 +47,7 @@ export function picksObjects(spec: BackupSpec | undefined): boolean {
   const hasOr = (spec.orLabelSelectors ?? []).length > 0;
   const nonStar = (l?: string[]) => (l ?? []).length > 0 && !(l ?? []).includes('*');
   const nsRes = nonStar(spec.includedResources) || nonStar(spec.includedNamespaceScopedResources);
-  const excl = (spec.excludedResources ?? []).length > 0 || (spec.excludedNamespaceScopedResources ?? []).length > 0;
+  const excl = userExcluded(spec.excludedResources).length > 0 || userExcluded(spec.excludedNamespaceScopedResources).length > 0;
   return hasSel || hasOr || nsRes || excl;
 }
 
@@ -56,6 +65,19 @@ export function coverage(spec: BackupSpec | undefined, ns: string, namespace?: O
 export function isWholeCluster(spec: BackupSpec | undefined): boolean {
   const inc = spec?.includedNamespaces ?? [];
   return (inc.length === 0 || inc.includes('*')) && (spec?.excludedNamespaces ?? []).length === 0 && !picksObjects(spec);
+}
+
+/** The spec without what Velero wrote into it by itself (the auto-excluded snapshot kinds), for showing what the user asked. */
+export function userSpec<T extends BackupSpec | undefined>(spec: T): T {
+  if (!spec) return spec;
+  const out: any = { ...spec };
+  for (const k of ['excludedResources', 'excludedNamespaceScopedResources', 'excludedClusterScopedResources'] as const) {
+    if (!out[k]) continue;
+    const left = userExcluded(out[k]);
+    if (left.length) out[k] = left;
+    else delete out[k];
+  }
+  return out;
 }
 
 /** The namespaces of `names` the spec covers (all or part). */

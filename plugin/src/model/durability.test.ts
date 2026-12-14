@@ -53,17 +53,18 @@ describe('volumeCounts and backupDurability', () => {
   const lbl = { metadata: { labels: { 'velero.io/backup-name': 'shop-1' } } };
   const du = obj('DataUpload', 'du1', lbl);
   const pvb = obj('PodVolumeBackup', 'pvb1', lbl);
-  const vsc = obj('VolumeSnapshotContent', 'vsc1', lbl);
 
-  it('counts the objects labelled with the backup', () => {
-    expect(volumeCounts(b, { dataUploads: [du], podVolumeBackups: [pvb], snapshotContents: [vsc] })).toEqual({ copied: 1, files: 1, snapshots: 0, native: 0, estimated: false });
-    const snap = backup('shop-1', { at: '2026-12-14T02:00:00Z' });
-    expect(volumeCounts(snap, { dataUploads: [], podVolumeBackups: [], snapshotContents: [vsc] }).snapshots).toBe(1);
+  it('counts the transfers labelled with the backup, and kept snapshots from its status', () => {
+    expect(volumeCounts(b, { dataUploads: [du], podVolumeBackups: [pvb] })).toEqual({ copied: 1, files: 1, snapshots: 0, native: 0, estimated: false });
+    // Velero deletes the backup's VolumeSnapshotContents once taken: the status counts them.
+    const snap = backup('shop-1', { at: '2026-12-14T02:00:00Z', spec: { snapshotMoveData: false } });
+    snap.status!.csiVolumeSnapshotsCompleted = 1;
+    expect(volumeCounts(snap, { dataUploads: [], podVolumeBackups: [] }).snapshots).toBe(1);
   });
 
   it('estimates from the status when the lists are not readable', () => {
     const s = { ...b, status: { ...b.status, csiVolumeSnapshotsCompleted: 2 } };
-    expect(volumeCounts(s, { dataUploads: null, podVolumeBackups: null, snapshotContents: null })).toMatchObject({ copied: 2, snapshots: 0, estimated: true });
+    expect(volumeCounts(s, { dataUploads: null, podVolumeBackups: null })).toMatchObject({ copied: 2, snapshots: 0, estimated: true });
   });
 
   const out = locationPlace(location('aws'), net, 'velero');

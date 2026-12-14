@@ -15,7 +15,11 @@
  *
  * A backup's volumes: copied out with the data mover (DataUploads), copied
  * as files (PodVolumeBackups), or CSI snapshots that stay in the storage
- * system (VolumeSnapshotContents labelled with the backup). Snapshots are
+ * system. Velero 1.19 deletes a backup's VolumeSnapshot and
+ * VolumeSnapshotContent objects once the snapshot is taken (the snapshot
+ * stays, Retain), so kept snapshots are counted from the backup's status
+ * (csiVolumeSnapshotsCompleted without data movement); the contents
+ * labelled with a backup in the cluster are a restore's. Snapshots are
  * inside the cluster's storage whatever the location.
  */
 
@@ -144,18 +148,17 @@ export interface VolumeCounts {
   copied: number;
   /** Copied as files from the pod (PodVolumeBackups). */
   files: number;
-  /** CSI snapshots kept in the storage system (VolumeSnapshotContents). */
+  /** CSI snapshots kept in the storage system (from the backup's status). */
   snapshots: number;
   /** Snapshots made by a provider plugin (volume snapshot locations). */
   native: number;
-  /** Counted from the backup's status only: the lists were not readable. */
+  /** Counted from the backup's status only: the transfer lists were not readable. */
   estimated: boolean;
 }
 
 export interface VolumeSources {
   dataUploads: Obj[] | null;
   podVolumeBackups: Obj[] | null;
-  snapshotContents: Obj[] | null;
 }
 
 const byBackup = (list: Obj[], name: string) => list.filter(o => o.metadata.labels?.[LABELS.backupName] === labelValue(name));
@@ -165,25 +168,15 @@ export function volumeCounts(b: Backup, src: VolumeSources): VolumeCounts {
   const name = b.metadata.name;
   const moved = b.spec?.snapshotMoveData === true;
   const st = b.status ?? {};
-  const native = st.volumeSnapshotsCompleted ?? 0;
-  if (src.dataUploads && src.podVolumeBackups && src.snapshotContents) {
-    const ups = byBackup(src.dataUploads, name).length;
-    return {
-      copied: ups,
-      files: byBackup(src.podVolumeBackups, name).length,
-      // The data mover deletes its snapshots once copied: those left are kept snapshots.
-      snapshots: moved && ups ? 0 : byBackup(src.snapshotContents, name).length,
-      native,
-      estimated: false,
-    };
-  }
   const csi = st.csiVolumeSnapshotsCompleted ?? 0;
+  const ups = src.dataUploads ? byBackup(src.dataUploads, name).length : null;
   return {
-    copied: src.dataUploads ? byBackup(src.dataUploads, name).length : moved ? csi : 0,
+    // With data movement each snapshot is copied out (one DataUpload each), then deleted.
+    copied: ups ?? (moved ? csi : 0),
     files: src.podVolumeBackups ? byBackup(src.podVolumeBackups, name).length : 0,
-    snapshots: src.snapshotContents ? byBackup(src.snapshotContents, name).length : moved ? 0 : csi,
-    native,
-    estimated: true,
+    snapshots: moved ? 0 : csi,
+    native: st.volumeSnapshotsCompleted ?? 0,
+    estimated: !src.dataUploads || !src.podVolumeBackups,
   };
 }
 
