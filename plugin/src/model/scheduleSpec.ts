@@ -15,6 +15,9 @@
  *   choice (true or false): what the dialog said is what Velero does.
  * - Changing the schedule's time works the same way: Next(last backup) by
  *   the new time may be past, and the backup starts at once.
+ * - Its name is at most 63 characters: Velero puts it, as it is, in the
+ *   label velero.io/schedule-name of every backup it makes (and selects
+ *   them with it), so a longer name never makes a backup.
  * - useOwnerReferencesInBackup: its backups carry the schedule as owner, so
  *   deleting the schedule makes Kubernetes delete their Backup objects.
  *
@@ -47,8 +50,10 @@ export function newSchedule(o: { name: string; namespace: string; schedule: stri
 export function scheduleProblems(s: Schedule, taken: string[] = []): { field: string; text: string }[] {
   const out: { field: string; text: string }[] = [];
   const name = s.metadata.name;
-  // Its backups are named <schedule>-<yyyyMMddHHmmss>: leave them room within 253 characters.
-  const bad = nameProblem(name, 238);
+  // Velero labels each of its backups velero.io/schedule-name=<name>, the name as it is (no hash, unlike
+  // the backup-name label): Kubernetes refuses a label value over 63, so a longer name never makes a backup
+  // (seen on 1.19.0: "error creating Backup … metadata.labels: Invalid value … must be no more than 63 bytes").
+  const bad = name.length > 63 ? "At most 63 characters: Velero labels each of its backups with the schedule's name, and Kubernetes refuses a longer label value." : nameProblem(name, 63);
   if (bad) out.push({ field: 'metadata.name', text: bad });
   else if (taken.includes(name)) out.push({ field: 'metadata.name', text: `A schedule ${name} exists.` });
   const p = parseCron(s.spec?.schedule);
