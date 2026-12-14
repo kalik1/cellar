@@ -1,13 +1,143 @@
 /*
  * Sections Cellar adds to Headlamp's own pages (spec §4.2): on a
  * Namespace, a PersistentVolumeClaim and (with KubeVirt) a VirtualMachine,
- * "protected by", the last recovery point and "Back up now"
- * (newBackupHref({ namespace }) in src/shell/nav.ts).
+ * a small calm "Backups" section: the schedules that protect it, the last
+ * recovery point with where it lives (inside or outside this cluster),
+ * and links into Cellar: Back up now, Restore…, Open in Cellar.
  *
- * Pending: register them here with registerDetailsViewSection; index.tsx
- * already calls this function, so it is the only file to change.
+ * These pages are outside Cellar's app (no useVelero(), no dialog host):
+ * the section asks discovery whether velero.io is served, lists Backups,
+ * Schedules and storage locations of every namespace itself (as the
+ * app-bar badge does), and only links; every write happens in Cellar.
  */
 
-export function registerDetailsSections(): void {
-  /* none yet */
+import { CommonComponents, registerDetailsViewSection } from '@kinvolk/headlamp-plugin/lib';
+import Box from '@mui/material/Box';
+import React from 'react';
+import { currentCluster } from '../api/client';
+import { useApiGroupServed } from '../api/discovery';
+import { Backup as BackupClass, BackupStorageLocation, Schedule as ScheduleClass } from '../api/resources';
+import { locationPlace, WHERE_MEANING, WHERE_WORDS } from '../model/durability';
+import { relative } from '../model/format';
+import { backupPhase } from '../model/phase';
+import { backupTime } from '../model/runs';
+import { Backup, Obj, Schedule } from '../model/types';
+import { METHOD_WORDS } from '../model/volumes';
+import { backupHref, hrefFor, newBackupHref, restoreFromHref } from '../shell/nav';
+import { LinkAction, Mono, RLink } from '../ui/kit';
+import { StateLabel } from '../ui/Mark';
+import { useTokens } from '../ui/useTokens';
+import { protectionOf } from './protection';
+
+const KINDS = ['Namespace', 'PersistentVolumeClaim', 'VirtualMachine'];
+
+function items(res: any): Obj[] | null {
+  const list: any[] | null = res?.items ?? res?.[0] ?? null;
+  return list ? list.map(i => i?.jsonData ?? i) : null;
 }
+
+/** The method a schedule's template asks for, when it says (else the server's default decides). */
+function templateMethod(s: Schedule): string {
+  const tpl = s.spec?.template;
+  if (tpl?.defaultVolumesToFsBackup) return METHOD_WORDS['file-copy'];
+  if (tpl?.snapshotVolumes === false) return METHOD_WORDS.skip;
+  if (tpl?.snapshotMoveData === true) return METHOD_WORDS['snapshot-and-copy'];
+  if (tpl?.snapshotMoveData === false) return METHOD_WORDS.snapshot;
+  return "the server's default method";
+}
+
+function BackupsSection({ obj }: { obj: Obj }) {
+  const t = useTokens();
+  const backups = items((BackupClass as any).useList({ refetchInterval: 60_000 })) as Backup[] | null;
+  const schedules = items((ScheduleClass as any).useList({ refetchInterval: 60_000 })) as Schedule[] | null;
+  const locations = items((BackupStorageLocation as any).useList({ refetchInterval: 120_000 }));
+  if (!backups || !schedules) return null;
+  const p = protectionOf(obj, backups, schedules);
+  const loc = p.last ? locations?.find(l => l.metadata.name === p.last?.spec?.storageLocation && l.metadata.namespace === p.last?.metadata.namespace) : undefined;
+  const place = loc ? locationPlace(loc, { services: [], ingresses: [], nodes: [] }, loc.metadata.namespace ?? '') : null;
+  const onlySnap = p.last && p.last.spec?.snapshotMoveData === false && p.last.spec?.snapshotVolumes !== false && !p.last.spec?.defaultVolumesToFsBackup;
+  const now = Date.now();
+  const what = obj.kind === 'Namespace' ? 'this namespace' : obj.kind === 'PersistentVolumeClaim' ? 'this volume' : 'this virtual machine';
+  return (
+    <CommonComponents.SectionBox title="Backups">
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
+        <Box>
+          <Box component="span" sx={{ color: t.muted }}>Protected by: </Box>
+          {p.schedules.length ? (
+            p.schedules.map((x, i) => (
+              <React.Fragment key={x.s.metadata.name}>
+                {i > 0 && ', '}
+                <RLink to={hrefFor('schedules', x.s.metadata.name)}>{x.s.metadata.name}</RLink> ({templateMethod(x.s).toLowerCase()}
+                {x.part ? ', part of the namespace' : ''})
+              </React.Fragment>
+            ))
+          ) : (
+            <StateLabel tone="warn">no schedule backs up {what}</StateLabel>
+          )}
+        </Box>
+        <Box>
+          <Box component="span" sx={{ color: t.muted }}>Last recovery point: </Box>
+          {p.last ? (
+            <>
+              <StateLabel tone={backupPhase(p.last).tone}>{relative(backupTime(p.last), now)}</StateLabel> <RLink to={backupHref(p.last.metadata.name)}>{p.last.metadata.name}</RLink>
+              {place && (
+                <Box component="span" sx={{ color: t.muted }}>
+                  {' '}
+                  in {loc?.metadata.name}: {WHERE_WORDS[place.where].toLowerCase()}
+                  {place.where !== 'unknown' ? `, ${WHERE_MEANING[place.where]}` : ''}
+                  {onlySnap ? '; its volumes are snapshots kept in this cluster' : ''}
+                </Box>
+              )}
+            </>
+          ) : (
+            <StateLabel tone="idle">none kept</StateLabel>
+          )}
+        </Box>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 0.5 }}>
+          {obj.kind === 'VirtualMachine' ? (
+            <LinkAction to={hrefFor('vms', p.ns, obj.metadata.name)} icon="mdi:archive-arrow-down-outline">
+              Back up or restore in Cellar
+            </LinkAction>
+          ) : (
+            <>
+              <LinkAction to={newBackupHref({ namespace: p.ns })} icon="mdi:archive-arrow-down-outline">
+                Back up {obj.kind === 'Namespace' ? 'now' : 'its namespace now'}
+              </LinkAction>
+              {p.last && (
+                <LinkAction to={restoreFromHref(p.last.metadata.name)} icon="mdi:backup-restore">
+                  Restore…
+                </LinkAction>
+              )}
+            </>
+          )}
+          <LinkAction to={hrefFor('overview')} variant="text">
+            Open Cellar
+          </LinkAction>
+        </Box>
+        {obj.kind === 'PersistentVolumeClaim' && (
+          <Box sx={{ fontSize: t.type.small, color: t.muted }}>
+            Velero backs up a volume with its namespace. How each schedule saves <Mono>{obj.metadata.name}</Mono>: Cellar, Volumes.
+          </Box>
+        )}
+      </Box>
+    </CommonComponents.SectionBox>
+  );
+}
+
+function WhenServed({ obj }: { obj: Obj }) {
+  const served = useApiGroupServed('velero.io');
+  return served === true ? <BackupsSection obj={obj} /> : null;
+}
+
+function Section({ resource }: { resource: any }) {
+  const obj: Obj | undefined = resource?.jsonData ?? resource;
+  const kind = obj?.kind ?? resource?.kind;
+  if (!obj?.metadata || !KINDS.includes(kind) || !currentCluster()) return null;
+  if (kind === 'VirtualMachine' && !String(obj.apiVersion ?? '').startsWith('kubevirt.io/')) return null;
+  return <WhenServed key={`${currentCluster()}/${obj.metadata.namespace}/${obj.metadata.name}`} obj={{ ...obj, kind }} />;
+}
+
+export function registerDetailsSections(): void {
+  registerDetailsViewSection(({ resource }: { resource: any }) => <Section resource={resource} />);
+}
+
