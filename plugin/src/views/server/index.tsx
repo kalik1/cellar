@@ -280,7 +280,7 @@ function NamedConfigMaps() {
               !r.name ? (
                 <StateLabel tone="idle">Velero&apos;s defaults</StateLabel>
               ) : !cms ? (
-                <StateLabel tone="idle" title={v.configMaps.forbidden ? `Your role cannot read ConfigMaps here: ${CONFIGMAPS_ROLE}` : undefined}>
+                <StateLabel tone="idle" title={v.configMaps.forbidden ? `Your role cannot read ConfigMaps here: ask for ${CONFIGMAPS_ROLE}` : undefined}>
                   {v.configMaps.forbidden ? 'Cannot read (your role)' : '—'}
                 </StateLabel>
               ) : cms.some(x => x.metadata.name === r.name) ? (

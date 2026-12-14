@@ -109,13 +109,13 @@ export function InstallGate({ install }: { install: InstallState }) {
   return null;
 }
 
-/** A list the view needs but cannot read: why, in one line. `role`: the role that reads it (default cellar-viewer). */
-export function ListProblem({ list, what, role = 'cellar-viewer' }: { list: ListState; what: string; role?: string }) {
+/** A list the view needs but cannot read: why, in one line. `role`: what to ask for (default the cellar-viewer role). */
+export function ListProblem({ list, what, role = 'the cellar-viewer role' }: { list: ListState; what: string; role?: string }) {
   if (!list.loaded || !list.error) return null;
   if (list.forbidden)
     return (
       <Notice tone="warn" icon="mdi:lock-outline" title={`Your role cannot list ${what}`}>
-        Ask for the {role} role (distribution/rbac.yaml in Cellar&apos;s repository).
+        Ask for {role} (distribution/rbac.yaml in Cellar&apos;s repository).
       </Notice>
     );
   if (list.missing) return null;
