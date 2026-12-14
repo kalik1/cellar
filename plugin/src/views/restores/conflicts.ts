@@ -5,11 +5,13 @@
  * classes or CSI drivers the backup's volumes need that this cluster lacks.
  *
  * Objects are checked with one list per kind and target namespace (the
- * kinds from API discovery), at most 40 lists; what could not be listed
- * is said, never assumed absent. Cluster-wide objects (CRDs, cluster roles,
- * storage classes) are checked too, one list per kind: namespace mapping
- * does not rename them, so they are the originals' own. Not Namespaces
- * (mapped) nor PersistentVolumes (Velero handles each volume by itself).
+ * kinds from API discovery), at most 40 lists. Cluster-wide objects (CRDs,
+ * cluster roles, storage classes) are checked too, one list per kind, on
+ * their own budget of 30 lists, so they never push the namespaced checks
+ * out: namespace mapping does not rename them, so they are the originals'
+ * own. Not Namespaces (mapped) nor PersistentVolumes (Velero handles each
+ * volume by itself). What was not checked (refused, or past a budget) is
+ * said, with how many kinds, and never claimed absent.
  */
 
 import { kget } from '../../api/client';
@@ -27,13 +29,17 @@ export interface ObjectConflict {
 export interface ConflictReport {
   conflicts: ObjectConflict[];
   checked: number;
-  /** Kinds or namespaces that could not be listed, in words. */
+  /** What was not checked, in words: kinds not served, lists refused, kinds past a budget. */
   unknown: string[];
-  /** More lists were needed than Cellar makes. */
-  truncated: boolean;
+  /** Target namespaces ('' for the cluster-wide objects) with a kind that was not checked: nothing is claimed absent there. */
+  unchecked: string[];
+  /** Kinds left out by the budgets: in target namespaces, and cluster-wide. */
+  cut: { namespaced: number; clusterWide: number };
 }
 
-const MAX_LISTS = 40;
+/** Lists Cellar makes at most: one per kind and target namespace; one per cluster-wide kind, on its own budget. */
+export const MAX_LISTS = 40;
+export const MAX_CLUSTER_LISTS = 30;
 
 /** "apps/v1/Deployment" → its API path and the kind. */
 function split(gvk: string): { gv: string; kind: string } {
@@ -41,19 +47,28 @@ function split(gvk: string): { gv: string; kind: string } {
   return { gv: gvk.slice(0, i), kind: gvk.slice(i + 1) };
 }
 
-const discovery = new Map<string, Promise<Map<string, { plural: string; namespaced: boolean }>>>();
+type Kinds = Map<string, { plural: string; namespaced: boolean }>;
 
-function kindsOf(gv: string): Promise<Map<string, { plural: string; namespaced: boolean }>> {
+const discovery = new Map<string, Promise<Kinds | null>>();
+
+/** The kinds a group version serves; null when discovery did not answer (not cached: asked again next time). */
+function kindsOf(gv: string): Promise<Kinds | null> {
   let p = discovery.get(gv);
   if (!p) {
     p = kget<{ resources?: { name: string; kind: string; namespaced: boolean }[] }>(gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`).then(
       r => new Map((r.resources ?? []).filter(x => !x.name.includes('/')).map(x => [x.kind, { plural: x.name, namespaced: x.namespaced }])),
-      () => new Map()
+      (e: { status?: number }) => {
+        discovery.delete(gv);
+        // 404: the group version is not served, so none of its objects can exist.
+        return e?.status === 404 ? new Map() : null;
+      }
     );
     discovery.set(gv, p);
   }
   return p;
 }
+
+const kinds = (n: number) => `${n} ${n === 1 ? 'kind' : 'kinds'}`;
 
 /** Cluster-wide kinds the check leaves out: Namespaces are mapped, and Velero handles each PersistentVolume by itself (renamed, provisioned anew or skipped). */
 const CLUSTER_SKIPPED = new Set(['v1/Namespace', 'v1/PersistentVolume']);
@@ -83,12 +98,35 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
     groups.set(k, g);
   }
   const all = [...groups.values()];
-  const work = all.slice(0, MAX_LISTS);
-  const report: ConflictReport = { conflicts: [], checked: 0, unknown: [], truncated: all.length > MAX_LISTS };
+  const namespaced = all.filter(g => g.namespace);
+  const clusterWide = all.filter(g => !g.namespace);
+  const work = [...namespaced.slice(0, MAX_LISTS), ...clusterWide.slice(0, MAX_CLUSTER_LISTS)];
+  const cutNs = namespaced.slice(MAX_LISTS);
+  const cutCluster = clusterWide.slice(MAX_CLUSTER_LISTS);
+  const report: ConflictReport = { conflicts: [], checked: 0, unknown: [], unchecked: [], cut: { namespaced: cutNs.length, clusterWide: cutCluster.length } };
+  const unchecked = new Set<string>();
+  if (cutNs.length) {
+    const where = [...new Set(cutNs.map(g => g.namespace))].sort();
+    where.forEach(n => unchecked.add(n));
+    // One list per kind and namespace: say the kinds, and the lists when a kind is cut in several namespaces.
+    const distinct = new Set(cutNs.map(g => g.gvk)).size;
+    const lists = distinct === cutNs.length ? '' : ` (${cutNs.length} lists)`;
+    report.unknown.push(`${kinds(distinct)} in ${where.join(', ')}${lists}: past the ${MAX_LISTS} lists Cellar makes in the target namespaces`);
+  }
+  if (cutCluster.length) {
+    unchecked.add('');
+    report.unknown.push(`${kinds(cutCluster.length)} cluster-wide: past the ${MAX_CLUSTER_LISTS} lists Cellar makes for them`);
+  }
   await Promise.all(
     work.map(async g => {
       const { gv, kind } = split(g.gvk);
-      const info = (await kindsOf(gv)).get(kind);
+      const served = await kindsOf(gv);
+      if (!served) {
+        unchecked.add(g.namespace);
+        report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: the cluster did not say whether it serves ${gv}`);
+        return;
+      }
+      const info = served.get(kind);
       if (!info) {
         report.unknown.push(`${kind} (${gv}): not served by this cluster`);
         return;
@@ -103,12 +141,35 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
         if (found.length) report.conflicts.push({ gvk: g.gvk, kind, namespace: g.namespace, names: found.sort() });
       } catch (e) {
         const status = (e as { status?: number }).status;
+        unchecked.add(g.namespace);
         report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: ${status === 403 ? 'your role cannot list them' : 'could not be listed'}`);
       }
     })
   );
   report.conflicts.sort((a, b) => a.namespace.localeCompare(b.namespace) || a.kind.localeCompare(b.kind));
+  report.unchecked = [...unchecked].sort();
   return report;
+}
+
+/**
+ * How many of the backup's objects exist in target namespace `ns`, as far
+ * as Cellar checked: undefined (no claim) before the check, and when none
+ * was found but some kind there was not checked.
+ */
+export function foundIn(report: ConflictReport | null, ns: string): number | undefined {
+  if (!report) return undefined;
+  const n = report.conflicts.filter(c => c.namespace === ns).reduce((sum, c) => sum + c.names.length, 0);
+  return n === 0 && report.unchecked.includes(ns) ? undefined : n;
+}
+
+/** The backup's cluster-wide objects that exist (what "Update them" with a mapping would patch), in words: never "none" for kinds not checked. */
+export function clusterWideWords(report: ConflictReport | null): string {
+  if (!report) return "Cellar could not check them: it has not read the backup's resource list.";
+  const found = report.conflicts.filter(c => !c.namespace);
+  const all = !report.unchecked.includes('');
+  const here = found.length ? `Here: ${found.map(c => `${c.kind} ${c.names.slice(0, 4).join(', ')}${c.names.length > 4 ? ` and ${c.names.length - 4} more` : ''}`).join('; ')}.` : '';
+  if (all) return here || 'None of them exists now.';
+  return `${here ? `${here} ` : ''}Cellar could not check all of them (Not checked, below).`;
 }
 
 export interface StorageNeed {

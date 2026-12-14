@@ -327,7 +327,10 @@ plugin/
 - The restore wizard's check for existing objects lists each kind in the
   target namespaces, and the backup's cluster-wide objects (which keep
   their names whatever the mapping) unless the restore leaves them out:
-  what the role cannot list is said ("Not checked").
+  at most 40 lists in the target namespaces and, on their own budget, 30
+  cluster-wide kinds. What the role cannot list, and the kinds past a
+  budget (with their number), are said ("Not checked"), never claimed
+  absent.
 - The Ceph bucket flow (ObjectBucketClaim) and k4all's read-only flags are
   built and unit-tested, not run on a cluster with Rook or on k4all.
 - Tables render 300 rows, then "Show all"; logs the last 3000 lines.

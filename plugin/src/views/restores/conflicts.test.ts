@@ -2,9 +2,15 @@
 // cluster-wide objects, which keep their names whatever the mapping (review B7).
 
 const api = vi.hoisted(() => ({ paths: [] as string[], lists: {} as Record<string, string[]> }));
+// Two made-up groups with many kinds, for the list budgets: 45 namespaced kinds, 35 cluster-wide ones.
+const many = (prefix: string, n: number, namespaced: boolean) => Array.from({ length: n }, (_, i) => ({ name: `${prefix.toLowerCase()}${i}s`, kind: `${prefix}${i}`, namespaced }));
 vi.mock('../../api/client', () => ({
   kget: async (path: string) => {
     api.paths.push(path);
+    if (path === '/apis/example.com/v1') return { resources: many('Widget', 45, true) };
+    if (path === '/apis/cluster.example.com/v1') return { resources: many('Gadget', 35, false) };
+    if (path.startsWith('/apis/example.com/v1/namespaces/') || path.startsWith('/apis/cluster.example.com/v1/')) return { items: [] };
+    if (path === '/apis/broken.example.com/v1') throw Object.assign(new Error('Service Unavailable'), { status: 503 });
     if (path === '/apis/apiextensions.k8s.io/v1') return { resources: [{ name: 'customresourcedefinitions', kind: 'CustomResourceDefinition', namespaced: false }] };
     if (path === '/apis/rbac.authorization.k8s.io/v1')
       return { resources: [{ name: 'clusterroles', kind: 'ClusterRole', namespaced: false }, { name: 'roles', kind: 'Role', namespaced: true }] };
@@ -14,7 +20,7 @@ vi.mock('../../api/client', () => ({
   },
 }));
 
-import { findObjectConflicts } from './conflicts';
+import { clusterWideWords, findObjectConflicts, foundIn } from './conflicts';
 
 const row = (gvk: string, name: string, namespace = '') => ({ gvk, kind: gvk.split('/').pop() as string, namespace, name });
 const rows = [
@@ -43,10 +49,67 @@ describe('findObjectConflicts', () => {
     expect(r.checked).toBe(3);
   });
 
-  it('a kind the role cannot list is said, cluster-wide', async () => {
+  it('a kind the role cannot list is said, cluster-wide, and nothing is claimed absent there', async () => {
     delete api.lists['/apis/rbac.authorization.k8s.io/v1/clusterroles'];
     const r = await findObjectConflicts(rows, () => null, new Set(), { clusterScoped: true });
     expect(r.unknown).toEqual(['ClusterRole (cluster-wide): your role cannot list them']);
+    expect(r.unchecked).toEqual(['']);
+    expect(clusterWideWords(r)).toBe('Here: CustomResourceDefinition widgets.example.com. Cellar could not check all of them (Not checked, below).');
+  });
+
+  it('every kind checked and none found: "None of them exists now", and none in the namespace', async () => {
+    api.lists['/apis/apiextensions.k8s.io/v1/customresourcedefinitions'] = ['other'];
+    const r = await findObjectConflicts(rows, ns => (ns === 'shop' ? 'shop-restored' : null), new Set(['shop-restored']), { clusterScoped: true });
+    expect(r.unchecked).toEqual([]);
+    expect(clusterWideWords(r)).toBe('None of them exists now.');
+    expect(foundIn(r, 'shop-restored')).toBe(0);
+  });
+
+  it('kinds past the 40 lists of the target namespaces are not checked, said with their number; the cluster-wide kinds keep their own budget', async () => {
+    const big = [...rows, ...Array.from({ length: 45 }, (_, i) => row(`example.com/v1/Widget${i}`, `w${i}`, 'shop'))];
+    const r = await findObjectConflicts(big, ns => (ns === 'shop' ? 'shop-restored' : null), new Set(['shop-restored']), { clusterScoped: true });
+    // 46 namespaced kinds (ConfigMap and 45 widgets): 40 listed, 6 left out. The 2 cluster-wide kinds are all listed.
+    expect(r.cut).toEqual({ namespaced: 6, clusterWide: 0 });
+    expect(r.checked).toBe(42);
+    expect(api.paths).toContain('/apis/apiextensions.k8s.io/v1/customresourcedefinitions');
+    expect(api.paths).toContain('/apis/rbac.authorization.k8s.io/v1/clusterroles');
+    expect(r.unknown).toEqual(['6 kinds in shop-restored: past the 40 lists Cellar makes in the target namespaces']);
+    expect(r.unchecked).toEqual(['shop-restored']);
+    // None found among the checked ones: the namespace is not called free of them.
+    expect(foundIn(r, 'shop-restored')).toBeUndefined();
+    expect(clusterWideWords(r)).toBe('Here: CustomResourceDefinition widgets.example.com.');
+  });
+
+  it('a kind cut in several namespaces is one kind, and the lists are counted', async () => {
+    const two = Array.from({ length: 21 }, (_, i) => ['shop', 'wiki'].map(n => row(`example.com/v1/Widget${i}`, `w${i}`, n))).flat();
+    const r = await findObjectConflicts(two, ns => ns, new Set(['shop', 'wiki']));
+    // 42 lists (21 kinds in 2 namespaces): 40 listed, the last 2 left out, one kind in each namespace.
+    expect(r.cut.namespaced).toBe(2);
+    expect(r.unknown).toEqual(['1 kind in shop, wiki (2 lists): past the 40 lists Cellar makes in the target namespaces']);
+  });
+
+  it('cluster-wide kinds past their 30 lists: never "None of them exists now"', async () => {
+    api.lists['/apis/apiextensions.k8s.io/v1/customresourcedefinitions'] = [];
+    const big = [...rows, ...Array.from({ length: 35 }, (_, i) => row(`cluster.example.com/v1/Gadget${i}`, `g${i}`))];
+    const r = await findObjectConflicts(big, ns => (ns === 'shop' ? 'shop-restored' : null), new Set(['shop-restored']), { clusterScoped: true });
+    // 37 cluster-wide kinds (CRD, ClusterRole, 35 gadgets): 30 listed, 7 left out; the namespace's ConfigMaps are still listed.
+    expect(r.cut).toEqual({ namespaced: 0, clusterWide: 7 });
+    expect(api.paths).toContain('/api/v1/namespaces/shop-restored/configmaps');
+    expect(r.unknown).toEqual(['7 kinds cluster-wide: past the 30 lists Cellar makes for them']);
+    expect(r.unchecked).toEqual(['']);
+    expect(clusterWideWords(r)).toBe('Cellar could not check all of them (Not checked, below).');
+    expect(foundIn(r, 'shop-restored')).toBe(0);
+  });
+
+  it('a group version discovery did not answer is not checked, not called absent', async () => {
+    const r = await findObjectConflicts([row('broken.example.com/v1/Thing', 't', 'shop')], ns => (ns === 'shop' ? 'shop-restored' : null), new Set(['shop-restored']));
+    expect(r.unknown).toEqual(['Thing in shop-restored: the cluster did not say whether it serves broken.example.com/v1']);
+    expect(foundIn(r, 'shop-restored')).toBeUndefined();
+  });
+
+  it('before the check: no claim', () => {
+    expect(foundIn(null, 'shop')).toBeUndefined();
+    expect(clusterWideWords(null)).toMatch(/could not check them/);
   });
 
   it('a restore without cluster objects checks none of them', async () => {

@@ -36,7 +36,7 @@ import { StateLabel } from '../../ui/Mark';
 import { RESTORE_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { artifactContext } from '../backups/actions';
-import { ConflictReport, findObjectConflicts, snapshotDrivers, storageNeeds } from './conflicts';
+import { clusterWideWords, ConflictReport, findObjectConflicts, foundIn, snapshotDrivers, storageNeeds } from './conflicts';
 import { MappingBand, targetNote } from './MappingBand';
 import { RestoreForm } from './RestoreForm';
 
@@ -128,8 +128,7 @@ export function RestoreWizard({ query }: ViewProps) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig]);
-  const found = (ns: string) => (report ? report.conflicts.filter(c => c.namespace === ns).reduce((n, c) => n + c.names.length, 0) : undefined);
-  const clusterFound = report ? report.conflicts.filter(c => !c.namespace) : [];
+  const found = (ns: string) => foundIn(report, ns);
   // Mapping renames namespaces only: "Update them" then changes the originals' cluster-wide objects.
   const updatesOriginals = mapped && spec?.existingResourcePolicy === 'update' && clusterScoped;
   const mine = (l: { metadata: { labels?: Record<string, string> } }[]) => l.filter(o => o.metadata.labels?.[LABELS.backupName] === labelValue(b?.metadata.name ?? ''));
@@ -231,12 +230,7 @@ export function RestoreWizard({ query }: ViewProps) {
                   bindings that exist are the originals&apos; own, and Velero patches them.
                 </StateLabel>
                 <Box sx={{ color: t.muted, fontSize: t.type.small, pl: 2.25 }}>
-                  {clusterFound.length
-                    ? `Here: ${clusterFound.map(c => `${c.kind} ${c.names.slice(0, 4).join(', ')}${c.names.length > 4 ? ` and ${c.names.length - 4} more` : ''}`).join('; ')}.`
-                    : report && !report.unknown.some(u => u.includes('cluster-wide'))
-                    ? 'None of them exists now.'
-                    : 'Cellar could not check all of them.'}{' '}
-                  To leave the originals as they are, keep existing objects as they are, or restore some namespaces only (Velero then leaves cluster objects out).
+                  {checking ? 'Cellar is looking for them.' : clusterWideWords(report)} To leave the originals as they are, keep existing objects as they are, or restore some namespaces only (Velero then leaves cluster objects out).
                 </Box>
               </Box>
             )}
@@ -263,7 +257,6 @@ export function RestoreWizard({ query }: ViewProps) {
                 {spec?.existingResourcePolicy !== 'update' && <Box sx={{ color: t.muted, fontSize: t.type.small, mt: 0.5 }}>To get a clean copy next to them, restore into new names.</Box>}
               </Box>
             )}
-            {report?.truncated && <Box sx={{ color: t.muted, fontSize: t.type.small }}>Cellar checked the first 40 kinds and namespaces only.</Box>}
             {report && report.unknown.length > 0 && <Box sx={{ color: t.muted, fontSize: t.type.small }}>Not checked: {report.unknown.join('; ')}.</Box>}
             {needs.map(n => (
               <Box key={`${n.what}/${n.name}`}>
