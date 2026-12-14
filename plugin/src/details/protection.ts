@@ -6,16 +6,9 @@
 
 import { isRestorable } from '../model/phase';
 import { backupTime } from '../model/runs';
-import { coverage, madeBefore } from '../model/scope';
-import { Backup, LABELS, Obj, Schedule } from '../model/types';
+import { coverage, excludedBy, madeBefore } from '../model/scope';
+import { Backup, Obj, Schedule } from '../model/types';
 import { statusCounts, vmCoverage, vmDisksHeld } from '../model/vms';
-
-/** Why Velero leaves an object out of every backup: the label velero.io/exclude-from-backup=true on it, or on its namespace. */
-export function excludedBy(obj: Obj, nsObj?: Obj | null): 'object' | 'namespace' | null {
-  if (obj.metadata.labels?.[LABELS.excludeFromBackup] === 'true') return 'object';
-  if (obj.kind !== 'Namespace' && nsObj?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true') return 'namespace';
-  return null;
-}
 
 /**
  * What protects an object: schedules and backups that cover it (namespace,

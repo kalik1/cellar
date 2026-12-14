@@ -62,6 +62,13 @@ export function coverage(spec: BackupSpec | undefined, ns: string, namespace?: O
   return picksObjects(spec) ? 'part' : 'all';
 }
 
+/** Why Velero leaves an object out of every backup: the label velero.io/exclude-from-backup=true on it, or on its namespace. */
+export function excludedBy(obj: Obj, nsObj?: Obj | null): 'object' | 'namespace' | null {
+  if (obj.metadata.labels?.[LABELS.excludeFromBackup] === 'true') return 'object';
+  if (obj.kind !== 'Namespace' && nsObj?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true') return 'namespace';
+  return null;
+}
+
 /** A backup made before the object (a namespace, a VM, a claim) existed cannot hold it, whatever its filters say. */
 export function madeBefore(b: Backup, obj?: Obj | null): boolean {
   const born = Date.parse(obj?.metadata?.creationTimestamp ?? '');

@@ -246,6 +246,10 @@ function VmTable({ rows, now }: { rows: VmRow[]; now: number }) {
               </Box>
             ))}
           </Box>
+        ) : r.excluded ? (
+          <StateLabel tone="warn" wrap title={`velero.io/exclude-from-backup=true on ${r.excluded === 'object' ? 'the VM' : 'its namespace'}`}>
+            Velero leaves it out ({r.excluded === 'object' ? 'its label' : "its namespace's label"})
+          </StateLabel>
         ) : (
           <StateLabel tone="warn">No schedule</StateLabel>
         ),

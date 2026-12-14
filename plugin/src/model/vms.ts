@@ -36,7 +36,7 @@ import { isRestorable } from './phase';
 import { POLICY_VERSION } from './policies';
 import { backupMark, RackMark, RackRow } from './rack';
 import { backupTime, scheduleRuns, scheduleTtl } from './runs';
-import { coverage, madeBefore } from './scope';
+import { coverage, excludedBy, madeBefore } from './scope';
 import { Backup, BackupSpec, Obj, Schedule } from './types';
 
 /** Labels Cellar puts on a backup of one VM (and its policy ConfigMap). */
@@ -129,6 +129,8 @@ export interface VmRow {
   last?: Backup;
   /** The newest backup made for it that holds the VirtualMachine object only (no disk), when newer than `last`. */
   objectOnly?: Backup;
+  /** Velero leaves it out of every backup (velero.io/exclude-from-backup=true on it or its namespace): nothing covers it. */
+  excluded: 'object' | 'namespace' | null;
 }
 
 export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; schedules: Schedule[]; namespaces: Obj[]; kubevirtCr?: Obj | null; volumesOf?: (b: Backup) => VolumeCounts }): VmRow[] {
@@ -139,6 +141,8 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
       const ns = vm.metadata.namespace ?? '';
       const nsObj = input.namespaces.find(n => n.metadata.name === ns);
       const vmi = input.vmis.find(i => i.metadata.namespace === ns && i.metadata.name === vm.metadata.name) ?? null;
+      const excluded = excludedBy(vm, nsObj);
+      if (excluded) return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules: [], backups: [], excluded };
       const schedules = input.schedules
         .map(s => ({ schedule: s, cover: vmCoverage(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels, vm, nsObj) }))
         .filter((x): x is { schedule: Schedule; cover: VmCover } => !!x.cover);
@@ -150,7 +154,7 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));
       const last = backups.find(x => x.disks && isRestorable(x.backup))?.backup;
       const objectOnly = backups.find(x => x.cover === 'vm' && !x.disks && isRestorable(x.backup) && (!last || backupTime(x.backup) > backupTime(last)))?.backup;
-      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly };
+      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly, excluded: null };
     });
 }
 

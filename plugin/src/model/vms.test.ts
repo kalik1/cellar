@@ -150,4 +150,12 @@ describe('virtual machines', () => {
     expect(none.choices.every(c => c.reason)).toBe(true);
     expect(none.choices[0].reason).toMatch(/EnableCSI/);
   });
+
+  it('a VM Velero leaves out (its label, or its namespace\'s) has no schedule and no recovery point', () => {
+    const labelled = { ...vm('db'), metadata: { ...vm('db').metadata, labels: { 'velero.io/exclude-from-backup': 'true' } } };
+    const input = { vmis: [], schedules: [schedule('nightly', '0 2 * * *', { created: '2026-12-01T00:00:00Z', ns: ['vms'] })], backups: [backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] })] };
+    expect(vmRows({ ...input, vms: [labelled], namespaces: [ns('vms')] })[0]).toMatchObject({ excluded: 'object', schedules: [], backups: [] });
+    expect(vmRows({ ...input, vms: [vm('db')], namespaces: [ns('vms', { 'velero.io/exclude-from-backup': 'true' })] })[0]).toMatchObject({ excluded: 'namespace', backups: [] });
+    expect(vmRows({ ...input, vms: [vm('db')], namespaces: [ns('vms')] })[0].excluded).toBeNull();
+  });
 });
