@@ -8,6 +8,12 @@
  * Secret values never show: `redact` lists the fields whose values the
  * preview replaces with a placeholder (a Secret's data and stringData by
  * default), and the answer of the API server is not shown.
+ *
+ * One change may write several objects (`others`: a location and its
+ * credentials Secret, the two schedules of a protection plan, the old
+ * default location unset before the new one is set): each is shown in the
+ * diff, validated with the dry run and applied in order, `before` ones
+ * first, then the main object, then the `after` ones, in one task.
  */
 
 import { Icon } from '@iconify/react';
@@ -31,6 +37,14 @@ import { openDialog } from './dialogs';
 import { Notice } from './kit';
 import { STATE } from './tokens';
 import { useTokens } from './useTokens';
+
+/** Another object written by the same change, before (default) or after the main one. */
+export interface ChangeStep {
+  op: ChangeOp;
+  before?: Obj | null;
+  after?: Obj | null;
+  when?: 'before' | 'after';
+}
 
 export interface ChangeOptions {
   /** The task's title, with its verb: "Back up shop". */
@@ -59,6 +73,8 @@ export interface ChangeOptions {
   redact?: string[];
   /** Called after a successful apply with the API server's answer (never for Secrets). */
   onDone?: (result: Obj | null) => void;
+  /** Other objects the same change writes (shown, validated and applied with it). */
+  others?: ChangeStep[];
 }
 
 /** Who turns the Kubernetes object into something, in words. */
@@ -127,22 +143,44 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
   const subject = (o.op === 'delete' ? o.before : o.after) as Obj;
   const isSecret = subject?.kind === 'Secret';
   const redact = o.redact ?? (isSecret ? ['data', 'stringData'] : []);
+  const steps: ChangeStep[] = React.useMemo(
+    () => [...(o.others ?? []).filter(x => x.when !== 'after'), { op: o.op, before: o.before, after: o.after }, ...(o.others ?? []).filter(x => x.when === 'after')],
+    [o]
+  );
   const lines = React.useMemo(() => {
-    const before = o.op === 'create' ? '' : toYaml(redacted(o.before, redact));
-    const after = o.op === 'delete' ? '' : toYaml(redacted(o.after, redact));
-    const d = diffLines(before, after);
-    return o.op === 'update' ? withContext(d, 4) : d;
+    const out: ReturnType<typeof withContext> = [];
+    steps.forEach((st, i) => {
+      const obj = (st.op === 'delete' ? st.before : st.after) as Obj | null | undefined;
+      const hide = obj === subject ? redact : obj?.kind === 'Secret' ? ['data', 'stringData'] : [];
+      const before = st.op === 'create' ? '' : toYaml(redacted(st.before, hide));
+      const after = st.op === 'delete' ? '' : toYaml(redacted(st.after, hide));
+      const d = diffLines(before, after);
+      if (steps.length > 1) out.push({ kind: 'gap', text: `${i + 1} of ${steps.length}: ${st.op === 'create' ? 'create' : st.op === 'delete' ? 'delete' : 'change'} ${obj?.kind ?? 'object'} ${obj?.metadata?.name ?? ''}` });
+      out.push(...(st.op === 'update' ? withContext(d, 4) : d));
+    });
+    return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [o]);
+  }, [steps]);
   const typedOk = !o.typeToConfirm || typed === o.typeToConfirm;
   const verb = o.op === 'create' ? 'Create' : o.op === 'delete' ? 'Delete' : 'Change';
   const name = subject?.metadata?.name || (subject?.metadata?.generateName ? `${subject.metadata.generateName}…` : '');
   const what = `${subject?.kind ?? 'object'} ${subject?.metadata?.namespace ? `${subject.metadata.namespace}/` : ''}${name}`;
 
-  const write = (dryRun: boolean): Promise<Obj | null> =>
-    isSecret && o.op !== 'delete'
-      ? writeSecretBlind(subject, dryRun).then(() => null)
-      : (applyChange(o.op, subject, dryRun, o.before) as Promise<Obj | null>);
+  const writeOne = (st: ChangeStep, dryRun: boolean): Promise<Obj | null> => {
+    const obj = (st.op === 'delete' ? st.before : st.after) as Obj;
+    return obj?.kind === 'Secret' && st.op !== 'delete'
+      ? writeSecretBlind(obj, dryRun).then(() => null)
+      : (applyChange(st.op, obj, dryRun, st.before) as Promise<Obj | null>);
+  };
+  /** Writes every step in order; resolves with the main object's answer. */
+  const write = async (dryRun: boolean): Promise<Obj | null> => {
+    let main: Obj | null = null;
+    for (const st of steps) {
+      const r = await writeOne(st, dryRun);
+      if (st.op === o.op && st.before === o.before && st.after === o.after) main = r;
+    }
+    return main;
+  };
 
   const validate = async () => {
     setBusy('validate');
@@ -194,7 +232,8 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
           </Box>
         )}
         <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-          {verb} {what} in Kubernetes. {o.note ?? actorNote(subject)}
+          {verb} {what}
+          {steps.length > 1 ? `, and ${steps.length - 1} other ${steps.length === 2 ? 'object' : 'objects'} (in the order shown)` : ''} in Kubernetes. {o.note ?? actorNote(subject)}
         </Box>
         <Box
           component="pre"
