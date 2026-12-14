@@ -1,0 +1,118 @@
+/*
+ * Cellar design tokens (DESIGN.md §4).
+ *
+ * The idea: a cellar rack. Recovery points are dated marks laid along a
+ * real time axis; the one loud element of a screen sits on the vault band,
+ * always dark, green-grey like cellar stone. Everything else is Headlamp's
+ * theme and font, quiet and dense: hairline panels, tabular numbers.
+ *
+ * State colours are the family's (Cairn, Hangar), always with a word:
+ * kept (completed, available, ready), ochre (partially failed, needs a
+ * look), garnet (failed, missed run, unavailable), cobalt (running; pulses
+ * unless reduced motion), slate (expired, deleting, paused, unknown).
+ */
+
+import { Theme } from '@mui/material/styles';
+import { Tone } from '../model/phase';
+
+export const STATE: Record<Tone, string> = {
+  ok: '#3BA57E',
+  warn: '#D9A02B',
+  err: '#D3424F',
+  move: '#4A86E0',
+  idle: '#7C8A94',
+};
+
+export type StateTone = Tone;
+
+export interface CellarTokens {
+  dark: boolean;
+  /** The vault band (always dark): the one loud element of a screen. */
+  vault: string;
+  vaultEdge: string;
+  vaultText: string;
+  vaultMuted: string;
+  /** Page background, panel surface, hairlines. */
+  sunken: string;
+  surface: string;
+  rule: string;
+  text: string;
+  muted: string;
+  selected: string;
+  hover: string;
+  /** Headlamp's primary: buttons, links, focus. */
+  accent: string;
+  focus: string;
+  meterTrack: string;
+  meterFill: string;
+  /** Tinted backgrounds for notices and chips. */
+  tint: Record<Tone, string>;
+  radius: { chip: number; panel: number };
+  font: { mono: string };
+  /** The type scale (rem). */
+  type: { verdict: string; title: string; section: string; body: string; small: string };
+}
+
+const alpha = (hex: string, a: number) =>
+  `${hex}${Math.round(a * 255)
+    .toString(16)
+    .padStart(2, '0')}`;
+
+export function cellarTokens(theme: Theme): CellarTokens {
+  const dark = theme.palette.mode === 'dark';
+  return {
+    dark,
+    vault: dark ? '#1D2A26' : '#1F2C28',
+    vaultEdge: '#33443E',
+    vaultText: '#E7EDEA',
+    vaultMuted: '#9AABA3',
+    sunken: dark ? '#141917' : '#F2F4F3',
+    surface: theme.palette.background.paper,
+    rule: theme.palette.divider,
+    text: theme.palette.text.primary,
+    muted: theme.palette.text.secondary,
+    selected: dark ? 'rgba(74,134,224,0.18)' : 'rgba(74,134,224,0.12)',
+    hover: dark ? 'rgba(255,255,255,0.04)' : 'rgba(16,24,32,0.04)',
+    accent: theme.palette.primary.main,
+    focus: dark ? '#8AB4F8' : '#2F68C0',
+    meterTrack: dark ? 'rgba(255,255,255,0.08)' : 'rgba(16,24,32,0.08)',
+    meterFill: dark ? '#5B97EA' : '#3570C8',
+    tint: {
+      ok: alpha(STATE.ok, dark ? 0.14 : 0.1),
+      warn: alpha(STATE.warn, dark ? 0.16 : 0.13),
+      err: alpha(STATE.err, dark ? 0.16 : 0.1),
+      move: alpha(STATE.move, dark ? 0.16 : 0.1),
+      idle: alpha(STATE.idle, dark ? 0.16 : 0.1),
+    },
+    radius: { chip: 2, panel: 4 },
+    font: {
+      mono: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
+    },
+    type: { verdict: '1.375rem', title: '1.25rem', section: '1rem', body: '0.875rem', small: '0.75rem' },
+  };
+}
+
+/** Numbers line up in tables, axes and readouts. */
+export const tabular = { fontVariantNumeric: 'tabular-nums' } as const;
+
+/** Text colour for a state word (garnet and ochre darken a bit on light backgrounds). */
+export function stateText(tone: Tone, dark: boolean): string {
+  if (dark) return STATE[tone];
+  return { ok: '#23805E', warn: '#8F630C', err: '#B8303C', move: '#2F68C0', idle: '#56646D' }[tone];
+}
+
+/** An outlined button on the vault band: light text in both themes, readable when disabled. */
+export function bandButton(t: CellarTokens) {
+  return {
+    color: t.vaultText,
+    borderColor: `${t.vaultText}59`,
+    '&:hover': { borderColor: t.vaultText, background: 'rgba(255,255,255,0.06)' },
+    '&.Mui-disabled': { color: `${t.vaultText}66`, borderColor: `${t.vaultText}26` },
+    '&:focus-visible': { outline: `2px solid ${t.vaultText}`, outlineOffset: 2 },
+  };
+}
+
+/** The visible keyboard focus every interactive element gets. */
+export function focusRing(t: CellarTokens, offset = 2) {
+  return { '&:focus-visible': { outline: `2px solid ${t.focus}`, outlineOffset: offset } };
+}
