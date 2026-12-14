@@ -1,0 +1,159 @@
+# Cellar
+
+Cellar is a backup console for [Velero](https://velero.io), as a
+[Headlamp](https://headlamp.dev) plugin. It answers "can I get it back?" at
+a glance: every recovery point on a time axis, schedule by schedule or
+namespace by namespace, the runs a schedule missed, where each backup lives
+and whether it survives losing the cluster. And it makes getting it back
+the obvious next click.
+
+Every change is previewed as YAML, can be checked with a server-side dry
+run, and runs as a task that waits for Velero's own answer. Simple flows sit
+on top of full forms that cover every field of Velero 1.19.
+
+Cellar is a sibling of [Hangar](https://github.com/kalik1/hangar) and
+[Cairn](https://github.com/kalik1/cairn), and works on any cluster with
+Velero. On [k4all](https://github.com/gpillon/k4all) it is installed with
+the Velero feature.
+
+## What you can do
+
+| Area | What you can do |
+|---|---|
+| Overview | The rack: recovery points as marks on a real time axis (24 hours, 7 days, 30 days), a row per schedule plus backups made by hand, or a row per namespace; missed runs, next runs, where retention ends; a keyboard and pointer readout, Enter opens a backup. A verdict in one sentence; what needs attention, each with its fix; the storage locations with their route and whether they are inside or outside this cluster; the next runs; a three-step setup on an empty cluster |
+| Backups | Every backup with its result, when, how long it took, until when it is kept, its schedule, what it holds, how its volumes were saved and where it lives; filters in the URL |
+| A backup | Its label: result in words, taken and kept until, where it lives and whether it survives losing the cluster, what it holds by namespace, volumes by method; Restore…; download its log, contents or YAML, describe it with the Velero CLI; delete it (its consequences listed, the name typed). Tabs: contents, volumes (with transfer progress), hooks, item operations, logs, warnings and errors, YAML |
+| Back up now | What to protect (namespaces, apps by label, the whole cluster), how volumes are saved (snapshot and copy, snapshot only, file copy, skip: what each means and whether it works for the volumes in question), where and for how long; then every Backup field and its YAML |
+| Coming next | Schedules and protection plans, restores and the restore wizard, storage locations, volumes and snapshot classes, virtual machines, data movement, repositories, the server, activity (their screens say what they will show) |
+
+## Access
+
+`distribution/rbac.yaml` has four roles. Two Velero rights are
+cluster-admin-equivalent, and the roles are cut around them
+([ADR-0002](docs/adr/0002-roles-cut-around-cluster-admin-rights.md)): a
+DownloadRequest can fetch a backup's whole contents, every backed-up Secret
+included, and a Restore makes Velero's cluster-admin service account create
+any object anywhere.
+
+| Role | Gives |
+|---|---|
+| `cellar-viewer` | Every Velero object (but DownloadRequests) and what Cellar draws around them: namespaces, volumes, StorageClasses, snapshot classes, CSI drivers, nodes, the Velero Deployment and node agents, Services and Ingresses, ConfigMaps, virtual machines. Never a Secret |
+| `cellar-operator` | + backs up: creates Backups ("back up now", from a schedule too) and ServerStatusRequests |
+| `cellar-admin` | (bind in Velero's namespace, with cellar-operator) + restores, reads logs, results and contents (DownloadRequests, and the Velero CLI in the server pod through exec), deletes backups, manages storage locations and their credentials (written, never read back), schedules, the ConfigMaps Velero reads, repositories, transfers and node agents. A cluster administrator's role |
+| `cellar-admin-cluster` | (bind cluster-wide) + marks VolumeSnapshotClasses for Velero |
+
+Controls a role does not allow are disabled with the reason.
+
+### How Cellar reads logs, results and contents
+
+Velero keeps them in the storage location. Cellar reads them in one of two
+ways ([ADR-0001](docs/adr/0001-two-ways-to-read-backup-files.md)):
+
+- through a DownloadRequest, the browser fetching the URL Velero signs: the
+  location needs a public address (`publicUrl`) this browser reaches, and
+  the bucket must allow Headlamp's origin (CORS; MinIO does by default,
+  Ceph RGW needs a rule);
+- with the Velero CLI in the server pod: works when the location's address
+  is reachable from inside the cluster (an in-cluster `s3Url` and no
+  `publicUrl`).
+
+Cellar picks the way the location allows, says which it used, and when
+neither works, why.
+
+## Requirements
+
+| What | For |
+|---|---|
+| Headlamp v0.46 or newer | Cellar is built against `@kinvolk/headlamp-plugin` 0.14.0 |
+| Velero 1.19 (tested with 1.19.0), with `EnableCSI` and the AWS plugin for S3 stores | Everything |
+| The node agent (`deployNodeAgent`) | Snapshot and copy, file copy |
+| VolumeSnapshot CRDs, a snapshot controller and a snapshot class per CSI driver | Snapshots |
+| KubeVirt (optional) | The virtual machines screen |
+
+Cellar finds Velero's namespace on its own (the Deployment running
+`velero/velero`, else where the storage locations are); with several, a
+picker in the top bar chooses.
+
+## Install
+
+The plugin ships as a small OCI image,
+`ghcr.io/kalik1/cellar-headlamp-plugin:<version>`, holding
+`/plugins/cellar-headlamp-plugin/{main.js,package.json}` (amd64 and arm64),
+and as a tarball on each GitHub Release
+(`cellar-headlamp-plugin-<version>.tar.gz`, with its sha256).
+
+### Headlamp in the cluster (Helm chart)
+
+An initContainer copies the plugin into Headlamp's plugins directory:
+[`distribution/headlamp-values.yaml`](distribution/headlamp-values.yaml).
+
+```bash
+helm upgrade --install headlamp headlamp/headlamp --namespace headlamp \
+  --reuse-values -f distribution/headlamp-values.yaml
+```
+
+Helm replaces lists instead of merging them: if your values already have
+`initContainers`, `volumes` or `volumeMounts`, add these entries to them.
+
+### Roles
+
+```bash
+kubectl apply -f distribution/rbac.yaml
+# then bind cellar-viewer, cellar-operator, cellar-admin-cluster with
+# ClusterRoleBindings, and cellar-admin with a RoleBinding in Velero's namespace
+```
+
+Each GitHub Release also carries these roles as `cellar-cluster.yaml`.
+
+### On k4all
+
+k4all installs Velero, and Cellar with it, when backups are turned on in
+the k4all addon (`/k4all/settings/backup`); Cellar links there when Velero
+is off. k4all owns Velero's installation (server flags, plugins, node
+agent): Cellar shows those read-only with "Managed by k4all — change it in
+the k4all addon". Everything that is a Velero object (locations,
+schedules, backups, restores, policies) is Cellar's. For k4all releases
+without the Velero feature:
+[`distribution/k4all-headlamp-overrides.yaml`](distribution/k4all-headlamp-overrides.yaml).
+
+## URLs
+
+Cellar lives under `/c/<cluster>/backup`:
+
+| URL | Page |
+|---|---|
+| `/c/<cluster>/backup` | Overview |
+| `/c/<cluster>/backup/backups` | Backups (filters in the query: `?phase=failed&schedule=nightly`) |
+| `/c/<cluster>/backup/backups/<name>[/<tab>]` | A backup |
+| `/c/<cluster>/backup/backups/new[?namespace=<ns>]` | Back up now |
+| `/c/<cluster>/backup/restores/new?backup=<name>` | Restore from a backup |
+
+## Build
+
+```bash
+cd plugin
+npm ci
+npm run lint && npm run tsc && npm test && npm run build   # dist/main.js
+npm run package                                            # the release tarball
+
+podman build -f Containerfile --build-arg PLUGIN_VERSION=0.1.0 \
+  -t ghcr.io/kalik1/cellar-headlamp-plugin:0.1.0 .
+```
+
+`npm test` runs `headlamp-plugin test` (vitest with the plugin's own
+configuration). The coverage test reads the Velero CRDs vendored under
+`plugin/test/crds/v1.19.0`.
+
+## Release
+
+As Cairn: set the version in `plugin/package.json`, `distribution/` and
+this README, merge, tag `v<x.y.z>`. The release workflow checks the tag
+against the files, runs CI, pushes the image, and publishes a GitHub
+Release with the tarball, its sha256, its Artifact Hub metadata and
+`cellar-cluster.yaml`.
+
+Design notes: [DESIGN.md](DESIGN.md).
+
+## License
+
+GPL-3.0-only: see [LICENSE](LICENSE).
