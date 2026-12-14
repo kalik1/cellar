@@ -62,7 +62,7 @@ export function writeConfigMap(o: {
     before: o.before ? asConfigMap(o.before) : undefined,
     after: asConfigMap(o.after),
     consequences: o.consequences,
-    warning: o.warning,
+    warning: o.warning ?? helmWarning(o.before),
     action: o.action ?? (o.before ? 'Save' : 'Create'),
     onDone: result => {
       if (result) noteWrite('ConfigMap', o.after.metadata.namespace, o.after.metadata.name, result);
@@ -70,6 +70,13 @@ export function writeConfigMap(o: {
       o.onDone?.();
     },
   });
+}
+
+/** A ConfigMap a Helm release made comes back to the release's values at its next upgrade: say so before a change. */
+export function helmWarning(cm: Obj | null | undefined): string | undefined {
+  const release = cm?.metadata?.annotations?.['meta.helm.sh/release-name'];
+  if (cm?.metadata?.labels?.['app.kubernetes.io/managed-by'] !== 'Helm' && !release) return undefined;
+  return `The Helm release ${release ?? ''} made this ConfigMap: its next upgrade puts the release's values back. Change them in the release's values too, or the change is lost then.`.replace('  ', ' ');
 }
 
 /** Deletes a ConfigMap no flag names. */

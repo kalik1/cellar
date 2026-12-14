@@ -84,7 +84,16 @@ export function NodeAgentSettings() {
   const flagName = v.nodeAgents.configMap;
   const cms = useFresh('ConfigMap', v.configMaps);
   const rights = useConfigMapRights();
-  const [target, setTarget] = React.useState<string>(nav.query.get('configmap') ?? flagName ?? '');
+  const [target, setTargetRaw] = React.useState<string>(nav.query.get('configmap') ?? flagName ?? '');
+  const [touched, setTouched] = React.useState(!!nav.query.get('configmap'));
+  const setTarget = (x: string) => {
+    setTouched(true);
+    setTargetRaw(x);
+  };
+  // The DaemonSet may be read after the first render: take the flag's name once it is known.
+  React.useEffect(() => {
+    if (!touched && flagName) setTargetRaw(flagName);
+  }, [flagName, touched]);
   const [newName, setNewName] = React.useState('');
   const live = target ? cms?.find(c => c.metadata.name === target) ?? null : null;
   const creating = !live;
@@ -101,6 +110,7 @@ export function NodeAgentSettings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, !!cms, live?.metadata.resourceVersion]);
   const [tab, setTab] = React.useState<'form' | 'json'>('form');
+  const ds = (useFresh('DaemonSet', v.daemonSets) ?? []).find(d => d.metadata.name === 'node-agent') ?? null;
   if (text === null) return <Page title="Node agent settings">{null}</Page>;
 
   let value: NodeAgentConfig | null = null;
@@ -119,7 +129,6 @@ export function NodeAgentSettings() {
   const set = (patch: Partial<NodeAgentConfig>) => setText(nodeAgentJson({ ...c, ...patch }));
   const dirty = !live || (live.data ?? {})[key] !== text || twoKeys;
   const badName = creating && name ? nameProblem(name) ?? (cms?.some(x => x.metadata.name === name) ? 'A ConfigMap with this name exists.' : null) : null;
-  const ds = (useFresh('DaemonSet', v.daemonSets) ?? []).find(d => d.metadata.name === 'node-agent') ?? null;
   const read = name && name === flagName;
 
   const save = () =>

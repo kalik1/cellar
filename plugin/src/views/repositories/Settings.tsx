@@ -65,7 +65,16 @@ export function RepoConfigEditor({ kind }: { kind: Kind }) {
   const flagName = meta.key(v);
   const cms = useFresh('ConfigMap', v.configMaps);
   const rights = useConfigMapRights();
-  const [name, setName] = React.useState(flagName ?? '');
+  const [name, setNameRaw] = React.useState(flagName ?? '');
+  const [touched, setTouched] = React.useState(false);
+  const setName = (x: string) => {
+    setTouched(true);
+    setNameRaw(x);
+  };
+  // The Deployment may be read after the first render: take the flag's name once it is known.
+  React.useEffect(() => {
+    if (!touched && flagName) setNameRaw(flagName);
+  }, [flagName, touched]);
   const live = name ? cms?.find(c => c.metadata.name === name) ?? null : null;
   const [texts, setTexts] = React.useState<Record<string, string> | null>(null);
   React.useEffect(() => {

@@ -120,7 +120,10 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
       const schedules = input.schedules
         .map(s => ({ schedule: s, cover: vmCoverage(s.spec?.template, s.spec?.template?.metadata?.labels ?? s.metadata.labels, vm, nsObj) }))
         .filter((x): x is { schedule: Schedule; cover: VmCover } => !!x.cover);
+      // A backup made before the VM existed cannot hold it, whatever its filters say.
+      const born = Date.parse(vm.metadata.creationTimestamp ?? '') || 0;
       const backups = input.backups
+        .filter(b => backupTime(b) >= born)
         .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, nsObj) }))
         .filter((x): x is { backup: Backup; cover: VmCover } => !!x.cover)
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));

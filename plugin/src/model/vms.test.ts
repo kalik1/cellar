@@ -64,6 +64,9 @@ describe('virtual machines', () => {
       ['db-only', false],
     ]);
     expect(rack[0].marks.some(m => m.kind === 'next')).toBe(true);
+    const young = { ...vm('db'), metadata: { ...vm('db').metadata, creationTimestamp: '2026-12-14T00:45:00Z' } };
+    const later = vmRows({ vms: [young], vmis: [], namespaces: [ns('vms')], schedules: [], backups: [backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] }), backup('db-only', { at: '2026-12-14T01:00:00Z', ns: ['vms'] })] });
+    expect(later[0].backups.map(b => b.backup.metadata.name)).toEqual(['db-only']);
   });
 
   it('back up this VM: a namespace backup with a policy naming the VM (Velero 1.19 namespacedFilterPolicies)', () => {
