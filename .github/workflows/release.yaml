@@ -148,10 +148,13 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       PRERELEASE: ${{ needs.version.outputs.prerelease }}
     steps:
+      # No token in .git/config while npm ci, the build and packaging run:
+      # only the last step, which pushes to main, gets it.
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -200,11 +203,15 @@ jobs:
       # Artifact Hub lists releases only: nothing on main for a candidate.
       - name: Commit the Artifact Hub metadata to main
         if: needs.version.outputs.prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # The token is given here only, never stored in .git/config.
+          REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git checkout -B main origin/main
+          git fetch "${REMOTE}" main
+          git checkout -B main FETCH_HEAD
           git add "artifacthub/${PACKAGE_NAME}/${VERSION}"
           git commit -m "chore(release): Artifact Hub metadata for ${GITHUB_REF_NAME}"
-          git push origin main
+          git push "${REMOTE}" HEAD:main
