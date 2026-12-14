@@ -82,6 +82,7 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
       after: b,
       action: 'Back up now',
       consequences: [...VM_BACKUP_HOLDS, `Volumes: ${METHOD_WORDS[method].toLowerCase()}. Kept for ${spanWords(ttl)}.`],
+      note: 'Velero reads which kinds the cluster serves every 5 minutes: right after KubeVirt is installed, a VM backup ends partly failed ("Cannot resolve kind"); back up again a few minutes later.',
       until: { type: 'phase', kind: 'Backup', namespace: v.ns, name, done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'], missingMs: 60_000 },
     });
   };
