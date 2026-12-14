@@ -2,9 +2,9 @@
  * What can be done to a storage location: make it the default (the old
  * default unset first: with two, Velero keeps the newest), replace its
  * credentials (a Secret written blind, never shown or read back), delete it
- * (no data is deleted: its backups stay in the bucket, and their records
- * stay listed until the user removes them; the user must choose to leave
- * them).
+ * (no data is deleted: its backups stay in the bucket; their records stay
+ * listed, or are forgotten when the user chooses, after the location is
+ * gone, as `velero backup-location delete` does).
  */
 
 import Box from '@mui/material/Box';
@@ -16,6 +16,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import TextField from '@mui/material/TextField';
 import React from 'react';
 import { VeleroData } from '../../api/velero';
+import { count } from '../../model/format';
 import { credentialsFile, credentialsSecret, defaultChange, dependents } from '../../model/locationSpec';
 import { BackupStorageLocation, Obj } from '../../model/types';
 import { hrefFor, View } from '../../shell/nav';
@@ -126,55 +127,89 @@ export function replaceCredentials(v: VeleroData, l: BackupStorageLocation) {
 
 /* --------------------------------------------------------------- delete */
 
+/** The slim object a delete step names (the preview lists it; the API needs only the name). */
+const named = (apiVersion: string, kind: string, o: Obj): Obj => ({ apiVersion, kind, metadata: { name: o.metadata.name, namespace: o.metadata.namespace, uid: o.metadata.uid } });
+
+export const FORGET_REASON = 'Your role cannot delete backup records (cellar-admin)';
+
 export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, onDone?: () => void) {
   const name = l.metadata.name;
   const d = dependents(name, { backups: v.backups.items, schedules: v.schedules.items, locations: v.locations.items, snapshotLocations: v.snapshotLocations.items });
+  const repos = v.repositories.items.filter(r => r.spec?.backupStorageLocation === name);
   const canDropSecret = !!d.secret && !d.secretShared.length;
   let dropSecret = false;
+  let forget = false;
   if (d.backups.length || canDropSecret) {
+    const n = d.backups.length;
     const r = await confirm({
       title: `Delete storage location ${name}`,
-      body: d.backups.length ? (
+      body: n ? (
         <>
           <p>
-            {d.backups.length} {d.backups.length === 1 ? 'backup is' : 'backups are'} kept at {name}. Deleting the location deletes no data: {d.backups.length === 1 ? 'it stays' : 'they stay'} in
-            the bucket.
+            {count(n, 'backup is', 'backups are')} kept at {name}. Deleting the location deletes no data: {n === 1 ? 'it stays' : 'they stay'} in the bucket.
           </p>
           <p>
-            {d.backups.length === 1 ? 'Its record stays' : 'Their records stay'} listed (checked on the dev cluster: Velero leaves them), but cannot be restored until a location named {name}{' '}
-            exists again: adding it back makes them usable. <Mono>velero backup-location delete</Mono> would also remove the records; Cellar leaves them.
+            {n === 1 ? 'Its record' : 'Their records'} can stay listed, unusable until a location named {name} exists again (adding it back makes them usable), or be forgotten, as{' '}
+            <Mono>velero backup-location delete</Mono> does: the records go, the data stays in the bucket, and Velero lists them again when a location with that bucket and prefix
+            comes back.
           </p>
         </>
       ) : (
         <p>The location keeps no backup. Deleting it deletes nothing in the bucket.</p>
       ),
-      option: canDropSecret ? { label: `Also delete its credentials Secret ${d.secret}`, help: 'No other location names it.' } : undefined,
-      confirm: d.backups.length ? `Leave ${d.backups.length === 1 ? 'it' : 'them'} and continue` : 'Continue',
+      options: [
+        ...(n
+          ? [
+              {
+                id: 'forget',
+                label: `Also forget its ${count(n, 'backup')}${repos.length ? ` and ${count(repos.length, 'repository record')}` : ''}`,
+                help: 'Only the records go: the data stays in the bucket.',
+                reason: v.permissions.forgetBackups === false ? FORGET_REASON : null,
+              },
+            ]
+          : []),
+        ...(canDropSecret ? [{ id: 'secret', label: `Also delete its credentials Secret ${d.secret}`, help: 'No other location names it.' }] : []),
+      ],
+      confirm: 'Continue',
     });
     if (!r) return false;
-    dropSecret = r.option;
+    dropSecret = !!r.options.secret;
+    forget = !!r.options.forget;
   }
   const consequences: React.ReactNode[] = ['No data is deleted: the bucket and everything in it stay as they are.'];
-  if (d.backups.length) consequences.push(`${d.backups.length} ${d.backups.length === 1 ? 'backup stays listed' : 'backups stay listed'}, unusable until a location named ${name} exists again.`);
+  if (d.backups.length)
+    consequences.push(
+      forget
+        ? `${count(d.backups.length, 'backup record is', 'backup records are')} forgotten after the location is gone: their data stays in the bucket, and a location with that bucket and prefix lists them again.`
+        : `${count(d.backups.length, 'backup stays', 'backups stay')} listed, unusable until a location named ${name} exists again.`
+    );
   if (d.schedules.length) consequences.push(`${d.schedules.map(s => s.metadata.name).join(', ')} ${d.schedules.length === 1 ? 'names' : 'name'} it: their next backups fail validation until they name another location.`);
   if (d.isDefault) consequences.push('It is the default: backups and schedules that name no location fail until another one is made the default.');
-  const repos = v.repositories.items.filter(r => r.spec?.backupStorageLocation === name).length;
-  if (repos) consequences.push(`Its ${repos} volume data ${repos === 1 ? 'repository record stays' : 'repository records stay'} (velero backup-location delete would remove them); the repositories' data stays in the bucket.`);
+  if (repos.length)
+    consequences.push(
+      forget
+        ? `Its ${count(repos.length, 'volume data repository record')} ${repos.length === 1 ? 'is' : 'are'} forgotten too; the repositories' data stays in the bucket.`
+        : `Its ${count(repos.length, 'volume data repository record')} ${repos.length === 1 ? 'stays' : 'stay'} (velero backup-location delete would remove them); the repositories' data stays in the bucket.`
+    );
   if (dropSecret) consequences.push(`Its credentials Secret ${d.secret} is deleted too.`);
+  // The location goes first: while it exists, Velero's backup sync would list the forgotten backups again.
+  const others: ChangeStep[] = [
+    ...(forget ? d.backups.map(b => ({ op: 'delete' as const, before: named('velero.io/v1', 'Backup', b), when: 'after' as const })) : []),
+    ...(forget ? repos.map(x => ({ op: 'delete' as const, before: named('velero.io/v1', 'BackupRepository', x), when: 'after' as const })) : []),
+    ...(dropSecret ? [{ op: 'delete' as const, before: { apiVersion: 'v1', kind: 'Secret', metadata: { name: d.secret!, namespace: v.ns } }, when: 'after' as const }] : []),
+  ];
   return previewChange({
     title: `Delete storage location ${name}`,
     op: 'delete',
     before: l,
-    others: dropSecret ? [{ op: 'delete', before: { apiVersion: 'v1', kind: 'Secret', metadata: { name: d.secret!, namespace: v.ns } }, when: 'after' }] : [],
+    others,
     danger: true,
     action: 'Delete location',
     typeToConfirm: name,
     warning: d.isDefault || d.schedules.length ? 'Backups that would go to it will fail until they name another location.' : undefined,
     consequences,
-    note: "Velero stops checking it and writing to it; its backups' data stays in the bucket.",
+    note: forget ? "Velero stops checking it and writing to it; the records go, the data stays in the bucket." : "Velero stops checking it and writing to it; its backups' data stays in the bucket.",
     until: { type: 'gone', kind: 'BackupStorageLocation', namespace: v.ns, name },
-    onDone: () => {
-      onDone?.();
-    },
+    onDone: () => onDone?.(),
   });
 }

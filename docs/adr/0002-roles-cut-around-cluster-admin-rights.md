@@ -19,6 +19,32 @@ cluster-scoped write (the Velero label on VolumeSnapshotClasses) is
 `cellar-admin-cluster`. `cellar-viewer` reads every Velero object but
 DownloadRequests (their status holds a presigned URL) and never a Secret.
 
+`cellar-admin` is a ClusterRole bound with a RoleBinding in Velero's
+namespace (as Cairn's cairn-admin in Rook's): a manifest cannot know that
+namespace, and the binding keeps every right below inside it. Three rights
+were added once the screens needed them (lead decision, 2026-12-14):
+
+- **get Secrets**, by name, never list or watch: a location in this
+  cluster's Ceph object store starts with an ObjectBucketClaim, and Rook
+  writes the bucket's keys in a Secret named like the claim; Cellar copies
+  them into Velero's credentials Secret without showing them. In Velero's
+  namespace that Secret's neighbours are the other locations' credentials,
+  which cellar-admin may already replace: reading them adds little to a
+  role that restores and reads backup contents. Never bind cellar-admin
+  cluster-wide: it would read every Secret of the cluster.
+- **create, get, list, watch and delete ObjectBucketClaims**
+  (objectbucket.io), for that bucket.
+- **delete Backups**: deleting a location, the user may forget its
+  backups, as `velero backup-location delete` does. Only the records go;
+  the data stays in the bucket, and Velero lists the backups again when a
+  location with that bucket and prefix comes back (its backup sync). The
+  location is deleted first, else that sync brings them back at once.
+  Deleting a backup with its data stays a DeleteBackupRequest.
+
+`cellar-viewer` and `cellar-operator` still touch no Secret.
+`cellar-viewer` may get one admission policy by name, Cellar's own
+(below), to say whether Kubernetes refuses hooks or only the role does.
+
 ## Consequences
 
 - Creating a Backup is not harmless either: its `spec.hooks` (a
@@ -33,7 +59,9 @@ DownloadRequests (their status holds a presigned URL) and never a Secret.
   backups keep its hooks); hooks left unchanged by an update pass, so
   controllers that label or patch Backups are not refused. The UI disables
   the hook fields, and "Back up now" from a schedule with hooks, for users
-  without it (`permissions.useHooks`). Hook annotations on pods
+  without it (`permissions.useHooks`); they say Kubernetes refuses them
+  only when the policy is installed (cellar-viewer may get it by name),
+  and otherwise that Cellar follows the role. Hook annotations on pods
   (`pre.hook.backup.velero.io/...`) are not covered: whoever may annotate
   a pod may already run commands in it.
 

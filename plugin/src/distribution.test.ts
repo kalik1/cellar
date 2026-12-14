@@ -62,17 +62,18 @@ describe('cellar-cluster.yaml', () => {
 });
 
 describe('Secrets', () => {
-  it('no role reads a Secret: not get, list or watch', () => {
-    for (const name of ALL_ROLES) expect(verbs(name, '', 'secrets').filter(v => READ.includes(v)), name).toEqual([]);
+  it('no role lists or watches Secrets; only cellar-admin gets one by name (a Ceph bucket claim\'s keys)', () => {
+    for (const name of ALL_ROLES) expect(verbs(name, '', 'secrets').filter(v => v === 'list' || v === 'watch'), name).toEqual([]);
+    expect(verbs('cellar-admin', '', 'secrets').filter(v => READ.includes(v))).toEqual(['get']);
   });
 
   it('no role patches a Secret (the answer would carry it): written blind with create and update', () => {
     for (const name of ALL_ROLES) expect(verbs(name, '', 'secrets'), name).not.toContain('patch');
-    expect(verbs('cellar-admin', '', 'secrets')).toEqual(['create', 'delete', 'update']);
+    expect(verbs('cellar-admin', '', 'secrets')).toEqual(['create', 'delete', 'get', 'update']);
   });
 
-  it('only cellar-admin, bound in Velero\'s namespace, writes Secrets', () => {
-    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-admin-cluster']) expect(verbs(name, '', 'secrets'), name).toEqual([]);
+  it('cellar-viewer, cellar-operator and cellar-admin-cluster touch no Secret: only cellar-admin, bound in Velero\'s namespace', () => {
+    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, '', 'secrets'), name).toEqual([]);
   });
 });
 
@@ -89,6 +90,11 @@ describe('cellar-viewer', () => {
 
   it('never reads DownloadRequests: their URL opens a backup, Secrets included', () => {
     expect(verbs('cellar-viewer', 'velero.io', 'downloadrequests')).toEqual([]);
+  });
+
+  it('gets the hooks admission policy by its name only (to say whether Kubernetes refuses hooks)', () => {
+    const rule = (role('cellar-viewer')?.rules ?? []).find(r => r.resources.includes('validatingadmissionpolicies')) as Rule & { resourceNames?: string[] };
+    expect(rule).toEqual({ apiGroups: ['admissionregistration.k8s.io'], resources: ['validatingadmissionpolicies'], resourceNames: ['cellar-backup-hooks'], verbs: ['get'] });
   });
 
   it('writes nothing but its own access reviews', () => {
@@ -132,6 +138,16 @@ describe('cellar-admin and cellar-admin-cluster', () => {
     expect(verbs('cellar-admin', 'velero.io', 'restores')).toEqual(['create', 'delete']);
     expect(verbs('cellar-admin', 'velero.io', 'downloadrequests')).toEqual(['create', 'get']);
     expect(verbs('cellar-admin', 'velero.io', 'deletebackuprequests')).toEqual(['create']);
+  });
+
+  it('only cellar-admin deletes Backup records (forgetting a deleted location\'s backups)', () => {
+    expect(verbs('cellar-admin', 'velero.io', 'backups')).toEqual(['delete']);
+    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, 'velero.io', 'backups'), name).not.toContain('delete');
+  });
+
+  it('only cellar-admin makes Ceph bucket claims (a location in this cluster\'s object store)', () => {
+    expect(verbs('cellar-admin', 'objectbucket.io', 'objectbucketclaims')).toEqual(['create', 'delete', 'get', 'list', 'watch']);
+    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, 'objectbucket.io', 'objectbucketclaims'), name).toEqual([]);
   });
 
   it('cellar-admin manages locations, schedules and the ConfigMaps Velero reads', () => {

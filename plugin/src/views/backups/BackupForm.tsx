@@ -9,6 +9,7 @@
 
 import Box from '@mui/material/Box';
 import React from 'react';
+import { useApiGroupServed } from '../../api/discovery';
 import { useVelero } from '../../api/velero';
 import { filterStyle, getAt, setAt, specProblems } from '../../model/backupSpec';
 import { toGoDuration } from '../../model/format';
@@ -49,21 +50,31 @@ function SelectorInput({ value, onChange, id }: { value: LabelSelector | null | 
 /** True when a spec sets hook rules (the admission policy refuses them without the right). */
 export const hasHooks = (hooks: BackupSpec['hooks'] | undefined) => (hooks?.resources ?? []).length > 0;
 
+/** Cellar's admission policy for hooks (distribution/rbac.yaml); cellar-viewer may get it by name. */
+const HOOKS_POLICY = 'admissionregistration.k8s.io/v1/validatingadmissionpolicies/cellar-backup-hooks';
+
+/** Whether the hooks admission policy is installed: true, false, or null when Cellar cannot tell. */
+export const useHooksPolicy = () => useApiGroupServed(HOOKS_POLICY);
+
 /**
  * Why the hook rules cannot be edited or kept: hooks run commands in the
- * matching pods through Velero's cluster-admin account, so Cellar's
- * admission policy refuses them unless the requester may create
- * backuphooks.cellar.magesgate.com (cellar-admin).
+ * matching pods through Velero's cluster-admin account, so Cellar's roles
+ * keep them to cellar-admin, and its admission policy (when installed)
+ * refuses them from anyone else. The UI follows the role; it says that
+ * Kubernetes refuses only when it sees the policy.
  */
-export function hooksReason(useHooks: boolean | null, hooks: BackupSpec['hooks'] | undefined): string | null {
+export function hooksReason(useHooks: boolean | null, hooks: BackupSpec['hooks'] | undefined, policy: boolean | null): string | null {
   if (useHooks !== false) return null;
-  return hasHooks(hooks)
-    ? 'Your role cannot set hooks (cellar-admin: they run commands through Velero\'s cluster-admin account). Remove them, or ask a backup administrator: Kubernetes refuses a backup or schedule with hooks from your role.'
-    : 'Your role cannot set hooks (cellar-admin: they run commands through Velero\'s cluster-admin account).';
+  const base = "Your role cannot set hooks (cellar-admin: they run commands through Velero's cluster-admin account).";
+  if (!hasHooks(hooks)) return base;
+  if (policy === true) return `${base} Remove them, or ask a backup administrator: Kubernetes refuses a backup or schedule with hooks from your role.`;
+  if (policy === false) return `${base} Remove them, or ask a backup administrator. The admission policy cellar-backup-hooks is not installed here, so Kubernetes would not stop them: Cellar follows the role.`;
+  return `${base} Remove them, or ask a backup administrator.`;
 }
 
 export function BackupForm({ value, onChange, prefix = 'spec' }: { value: Obj; onChange: (o: Obj) => void; prefix?: string }) {
   const v = useVelero();
+  const hooksPolicy = useHooksPolicy();
   const spec: BackupSpec = getAt(value, prefix) ?? {};
   const set = (k: string, x: unknown) => onChange(setAt(value, `${prefix}.${k}`, x));
   const problems = specProblems(spec, { locations: v.locations.items, snapshotLocations: v.snapshotLocations.items.map(l => l.metadata.name) });
@@ -275,7 +286,7 @@ export function BackupForm({ value, onChange, prefix = 'spec' }: { value: Obj; o
       </FormSection>
 
       <FormSection title="Hooks" intro="Commands run in pods before and after their volumes are saved, to quiesce an app. A list of rules: name, namespaces, resources, labelSelector, and pre and post commands (exec: container, command, onError, timeout).">
-        <Field label="Hook rules" field={f('hooks')} problem={hooksReason(v.permissions.useHooks, spec.hooks)}>
+        <Field label="Hook rules" field={f('hooks')} problem={hooksReason(v.permissions.useHooks, spec.hooks, hooksPolicy)}>
           <YamlInput label="Hook rules as YAML" value={spec.hooks} onChange={x => set('hooks', x)} rows={6} disabled={v.permissions.useHooks === false} />
           {v.permissions.useHooks === false && hasHooks(spec.hooks) && (
             <Box sx={{ mt: 1 }}>

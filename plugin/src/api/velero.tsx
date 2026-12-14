@@ -123,8 +123,14 @@ export interface Permissions {
   serverStatus: boolean | null;
   manageLocations: boolean | null;
   manageSnapshotLocations: boolean | null;
-  /** Create Secrets in Velero's namespace (credentials). Never read. */
+  /** Create Secrets in Velero's namespace (credentials). Never read back. */
   writeSecrets: boolean | null;
+  /** Get a Secret by name in Velero's namespace: a Ceph bucket claim's keys, copied into Velero's credentials (never shown). */
+  readSecrets: boolean | null;
+  /** Create Rook's ObjectBucketClaims in Velero's namespace (a location in this cluster's Ceph object store). */
+  manageBucketClaims: boolean | null;
+  /** Delete Backup objects: forget the backups of a deleted location (their data stays in the bucket). */
+  forgetBackups: boolean | null;
   manageSchedules: boolean | null;
   editConfigMaps: boolean | null;
   /** Patch VolumeSnapshotClasses (the Velero label). */
@@ -382,6 +388,9 @@ function usePermissions(ns: string): Permissions {
     manageLocations: useCanState(a('create', 'velero.io', 'backupstoragelocations')),
     manageSnapshotLocations: useCanState(a('create', 'velero.io', 'volumesnapshotlocations')),
     writeSecrets: useCanState(a('create', '', 'secrets')),
+    readSecrets: useCanState(a('get', '', 'secrets')),
+    manageBucketClaims: useCanState(a('create', 'objectbucket.io', 'objectbucketclaims')),
+    forgetBackups: useCanState(a('delete', 'velero.io', 'backups')),
     manageSchedules: useCanState(a('create', 'velero.io', 'schedules')),
     editConfigMaps: useCanState(a('update', '', 'configmaps')),
     markSnapshotClasses: useCanState(a('patch', 'snapshot.storage.k8s.io', 'volumesnapshotclasses', undefined, true)),

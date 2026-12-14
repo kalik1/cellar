@@ -9,10 +9,10 @@
  * - This cluster's Ceph object store, when Rook's ObjectBucketClaim API is
  *   served: Cellar creates a bucket claim in Velero's namespace, waits for
  *   it to be Bound, reads its ConfigMap for the address, and copies the
- *   keys of its Secret into Velero's credentials Secret when the role may
- *   read Secrets (Cellar's roles may not: then it gives the command). The
- *   keys never reach the screen. It says clearly that this store is inside
- *   the cluster.
+ *   keys of its Secret into Velero's credentials Secret (cellar-admin may
+ *   get a Secret by name in Velero's namespace; without that right it gives
+ *   the command). The keys never reach the screen. It says clearly that
+ *   this store is inside the cluster.
  *
  * The verdict (inside or outside this cluster) is computed while typing.
  */
@@ -24,7 +24,6 @@ import TextField from '@mui/material/TextField';
 import React from 'react';
 import { kget } from '../../api/client';
 import { useApiGroupServed } from '../../api/discovery';
-import { useCanState } from '../../api/permissions';
 import { useVelero } from '../../api/velero';
 import { locationPlace, WHERE_MEANING, WHERE_WORDS } from '../../model/durability';
 import { bucketClaim, fromBucketClaim, isBucketClass, Kind, locationProblems, newLocation } from '../../model/locationSpec';
@@ -80,7 +79,7 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
   const [claim, setClaim] = React.useState<Obj | null>(null);
   const [state, setState] = React.useState<'idle' | 'waiting' | 'bound' | 'error'>('idle');
   const [message, setMessage] = React.useState('');
-  const canReadSecrets = useCanState(v.ns ? { verb: 'get', group: '', resource: 'secrets', namespace: v.ns } : null);
+  const canReadSecrets = v.permissions.readSecrets;
   const classes = v.storageClasses.items.filter(isBucketClass).map(c => c.metadata.name);
   // Poll the claim until Bound, then read its ConfigMap (address) and, when allowed, its Secret (keys).
   React.useEffect(() => {
@@ -151,7 +150,17 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
         <SelectInput value={s.bucketClass} onChange={x => set({ bucketClass: x ?? '' })} options={classes.map(c => ({ value: c, label: c }))} empty={classes.length ? 'Choose one' : 'None in this cluster'} />
       </Field>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Action variant="contained" onClick={create} reason={!s.name ? 'Name the location first' : !s.bucketClass ? 'Choose a bucket class' : state !== 'idle' ? 'Created' : v.permissions.manageLocations === false ? 'Your role cannot create it (cellar-admin)' : null}>
+        <Action variant="contained" onClick={create} reason={
+            !s.name
+              ? 'Name the location first'
+              : !s.bucketClass
+              ? 'Choose a bucket class'
+              : state !== 'idle'
+              ? 'Created'
+              : v.permissions.manageBucketClaims === false
+              ? "Your role cannot make bucket claims in Velero's namespace (cellar-admin)"
+              : null
+          }>
           Create the bucket
         </Action>
         {state === 'waiting' && <StateLabel tone="move">Waiting for the claim to be Bound{claim?.status?.phase ? ` (${claim.status.phase})` : ''}…</StateLabel>}
@@ -160,7 +169,10 @@ function CephBucket({ s, set, onRead, typed, setTyped }: { s: Simple; set: (p: P
       </Box>
       {state === 'bound' && !typed.accessKeyId && (
         <Notice tone="idle" title="Copy its keys into Velero's credentials">
-          <p>Reading the bucket&apos;s keys needs to read a Secret, which Cellar&apos;s roles never give. A cluster administrator can make Velero&apos;s credentials Secret with:</p>
+          <p>
+            Copying the bucket&apos;s keys needs to read its Secret in Velero&apos;s namespace (cellar-admin), which your role cannot. A backup administrator can make Velero&apos;s
+            credentials Secret with:
+          </p>
           <Box component="pre" sx={{ m: 0, p: 1, fontFamily: t.font.mono, fontSize: t.type.small, background: t.sunken, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
             {cmd}
           </Box>

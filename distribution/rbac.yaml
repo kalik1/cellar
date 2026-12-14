@@ -20,9 +20,11 @@
 #                         maintenance Jobs, Services and
 #                         Ingresses (to tell whether a storage location is
 #                         inside this cluster), ConfigMaps (the policies and
-#                         settings Velero reads), virtual machines.
-#                         Never Secrets, never DownloadRequests (their status
-#                         holds a presigned URL to a backup's files).
+#                         settings Velero reads), virtual machines, and
+#                         whether the hooks admission policy below is
+#                         installed. Never Secrets, never DownloadRequests
+#                         (their status holds a presigned URL to a backup's
+#                         files).
 #   cellar-operator       + a backup operator: creates Backups ("back up
 #                         now", from a schedule too) and ServerStatusRequests
 #                         (the server's version and plugins). Nothing that
@@ -41,7 +43,23 @@
 #                         log. This is a cluster administrator's role.
 #                         It also may set hooks on Backups and Schedules
 #                         (create on the virtual resource
-#                         backuphooks.cellar.magesgate.com, below).
+#                         backuphooks.cellar.magesgate.com, below), and, in
+#                         Velero's namespace only (its RoleBinding):
+#                         - get Secrets: the keys of a Ceph bucket claim
+#                           (Rook writes them in a Secret named like the
+#                           claim), copied into Velero's credentials Secret
+#                           when a location is added in this cluster's Ceph
+#                           object store. Cellar never shows them. Never
+#                           list or watch: a Secret is read by its name.
+#                         - create, get, list, watch and delete Rook's
+#                           ObjectBucketClaims (that bucket).
+#                         - delete Backups: when a location is deleted and
+#                           the user chooses to forget its backups, as
+#                           `velero backup-location delete` does. Only the
+#                           records go: the data stays in the bucket, and
+#                           Velero lists them again if the location comes
+#                           back. Deleting a backup with its data stays a
+#                           DeleteBackupRequest.
 #   cellar-admin-cluster  (bind with a ClusterRoleBinding) + marks
 #                         VolumeSnapshotClasses for Velero (the label
 #                         velero.io/csi-volumesnapshot-class): snapshot
@@ -60,7 +78,8 @@
 #
 # Bind cellar-viewer, cellar-operator and cellar-admin-cluster with a
 # ClusterRoleBinding; bind cellar-admin with a RoleBinding in the namespace
-# Velero runs in (velero by default), together with cellar-operator.
+# Velero runs in (velero by default), together with cellar-operator. Never
+# bind cellar-admin cluster-wide: it would read every Secret of the cluster.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -110,6 +129,11 @@ rules:
   - apiGroups: [authorization.k8s.io]
     resources: [selfsubjectaccessreviews]
     verbs: [create]
+  # Whether the hooks admission policy below is installed (the UI says Kubernetes refuses hooks only then).
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies]
+    resourceNames: [cellar-backup-hooks]
+    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -157,6 +181,10 @@ rules:
   - apiGroups: [velero.io]
     resources: [restores]
     verbs: [create, delete]
+  # Forgetting the backups of a deleted location: the records only, their data stays in the bucket.
+  - apiGroups: [velero.io]
+    resources: [backups]
+    verbs: [delete]
   - apiGroups: [velero.io]
     resources: [deletebackuprequests]
     verbs: [create]
@@ -168,6 +196,15 @@ rules:
   - apiGroups: ['']
     resources: [secrets]
     verbs: [create, update, delete]
+  # The keys of a Ceph bucket claim, read by name and copied into Velero's credentials (never shown).
+  # In Velero's namespace only: this role is bound with a RoleBinding there.
+  - apiGroups: ['']
+    resources: [secrets]
+    verbs: [get]
+  # A bucket in this cluster's Ceph object store for a new location (Rook's bucket claims).
+  - apiGroups: [objectbucket.io]
+    resources: [objectbucketclaims]
+    verbs: [create, get, list, watch, delete]
   # The ConfigMaps Velero reads.
   - apiGroups: ['']
     resources: [configmaps]

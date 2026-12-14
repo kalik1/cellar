@@ -17,6 +17,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import React from 'react';
+import { useTokens } from './useTokens';
 
 type Render = (close: () => void) => React.ReactNode;
 
@@ -68,7 +69,22 @@ interface ConfirmCommon {
   /** A last line under the list, such as what to do first. */
   footer?: React.ReactNode;
   /** Optional checkbox, its value is returned. */
-  option?: { label: string; help?: string; initial?: boolean };
+  option?: ConfirmOption;
+  /** More checkboxes, after `option`: their values are returned by id. */
+  options?: (ConfirmOption & { id: string })[];
+}
+
+export interface ConfirmOption {
+  label: string;
+  help?: React.ReactNode;
+  initial?: boolean;
+  /** Why it cannot be chosen (shown instead of the help, the box disabled). */
+  reason?: string | null;
+}
+
+export interface ConfirmResult {
+  option: boolean;
+  options: Record<string, boolean>;
 }
 
 export type ConfirmOptions = ConfirmCommon &
@@ -78,8 +94,8 @@ export type ConfirmOptions = ConfirmCommon &
     | { confirm?: string; infoOnly: true }
   );
 
-/** Resolves to null when cancelled (an information-only dialog always), else { option } (the checkbox value). */
-export function confirm(o: ConfirmOptions): Promise<{ option: boolean } | null> {
+/** Resolves to null when cancelled (an information-only dialog always), else the checkbox values. */
+export function confirm(o: ConfirmOptions): Promise<ConfirmResult | null> {
   return new Promise(resolve => {
     openDialog(close => (
       <ConfirmDialog
@@ -93,39 +109,49 @@ export function confirm(o: ConfirmOptions): Promise<{ option: boolean } | null> 
   });
 }
 
-function ConfirmDialog({ o, onClose }: { o: ConfirmOptions; onClose: (r: { option: boolean } | null) => void }) {
+function OptionBox({ o, checked, onChange }: { o: ConfirmOption; checked: boolean; onChange: (x: boolean) => void }) {
+  const t = useTokens();
+  return (
+    <FormControlLabel
+      sx={{ mt: 1, alignItems: 'flex-start', display: 'flex' }}
+      disabled={!!o.reason}
+      control={<Checkbox checked={checked && !o.reason} onChange={e => onChange(e.target.checked)} sx={{ mt: -0.75 }} />}
+      label={
+        <Box>
+          <Typography sx={{ fontSize: t.type.body }}>{o.label}</Typography>
+          {(o.reason || o.help) && <Typography sx={{ fontSize: t.type.small, color: 'text.secondary' }}>{o.reason ?? o.help}</Typography>}
+        </Box>
+      }
+    />
+  );
+}
+
+function ConfirmDialog({ o, onClose }: { o: ConfirmOptions; onClose: (r: ConfirmResult | null) => void }) {
+  const t = useTokens();
   const [typed, setTyped] = React.useState('');
   const [opt, setOpt] = React.useState(!!o.option?.initial);
+  const [opts, setOpts] = React.useState<Record<string, boolean>>(() => Object.fromEntries((o.options ?? []).map(x => [x.id, !!x.initial && !x.reason])));
   const ok = !o.typeToConfirm || typed === o.typeToConfirm;
+  const result = (): ConfirmResult => ({ option: opt && !o.option?.reason, options: opts });
   return (
     <Dialog open onClose={() => onClose(null)} maxWidth="sm" fullWidth aria-labelledby="cellar-confirm-title">
-      <DialogTitle id="cellar-confirm-title" sx={{ fontSize: 18 }}>
+      <DialogTitle id="cellar-confirm-title" sx={{ fontSize: t.type.title }}>
         {o.title}
       </DialogTitle>
       <DialogContent>
-        {o.body && <Box sx={{ fontSize: 14, lineHeight: 1.55, '& p': { m: 0, mb: 1 } }}>{o.body}</Box>}
+        {o.body && <Box sx={{ fontSize: t.type.body, lineHeight: 1.55, '& p': { m: 0, mb: 1 } }}>{o.body}</Box>}
         {o.consequences && o.consequences.length > 0 && (
-          <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, fontSize: 13.5, lineHeight: 1.55, '& li': { mb: 0.5 } }}>
+          <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, fontSize: t.type.body, lineHeight: 1.55, '& li': { mb: 0.5 } }}>
             {o.consequences.map((c, i) => (
               <li key={i}>{c}</li>
             ))}
           </Box>
         )}
-        {o.footer && <Box sx={{ mt: 1.5, fontSize: 13.5, lineHeight: 1.55 }}>{o.footer}</Box>}
-        {o.option && (
-          <FormControlLabel
-            sx={{ mt: 1, alignItems: 'flex-start' }}
-            control={<Checkbox checked={opt} onChange={e => setOpt(e.target.checked)} sx={{ mt: -0.75 }} />}
-            label={
-              <Box>
-                <Typography sx={{ fontSize: 14 }}>{o.option.label}</Typography>
-                {o.option.help && (
-                  <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{o.option.help}</Typography>
-                )}
-              </Box>
-            }
-          />
-        )}
+        {o.footer && <Box sx={{ mt: 1.5, fontSize: t.type.body, lineHeight: 1.55 }}>{o.footer}</Box>}
+        {o.option && <OptionBox o={o.option} checked={opt} onChange={setOpt} />}
+        {(o.options ?? []).map(x => (
+          <OptionBox key={x.id} o={x} checked={!!opts[x.id]} onChange={c => setOpts({ ...opts, [x.id]: c })} />
+        ))}
         {o.typeToConfirm && (
           <TextField
             fullWidth
@@ -135,7 +161,7 @@ function ConfirmDialog({ o, onClose }: { o: ConfirmOptions; onClose: (r: { optio
             value={typed}
             onChange={e => setTyped(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && ok) onClose({ option: opt });
+              if (e.key === 'Enter' && ok) onClose(result());
             }}
           />
         )}
@@ -147,7 +173,7 @@ function ConfirmDialog({ o, onClose }: { o: ConfirmOptions; onClose: (r: { optio
           </Button>
         )}
         <Button
-          onClick={() => onClose(o.infoOnly ? null : { option: opt })}
+          onClick={() => onClose(o.infoOnly ? null : result())}
           disabled={!ok}
           variant="contained"
           color={o.danger ? 'error' : 'primary'}
