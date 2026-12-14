@@ -77,9 +77,22 @@ export interface ChangeOptions {
   others?: ChangeStep[];
 }
 
-/** Who turns the Kubernetes object into something, in words. */
-export function actorNote(o: { apiVersion?: string; kind?: string } | null | undefined): string {
+/** Who turns the Kubernetes object into something, in words (`op`: a delete says what stops). */
+export function actorNote(o: { apiVersion?: string; kind?: string } | null | undefined, op: ChangeOp = 'create'): string {
   const g = (o?.apiVersion ?? '').split('/')[0];
+  if (op === 'delete')
+    switch (o?.kind) {
+      case 'Schedule':
+        return "Velero's server starts no backup from it any more.";
+      case 'BackupStorageLocation':
+        return "Velero's server stops checking it and writing to it.";
+      case 'Restore':
+        return "Velero's server deletes the restore's record and its files in the storage location; what it restored stays.";
+      case 'ConfigMap':
+        return 'Velero no longer finds it: a backup, restore or node agent that names it fails or warns.';
+      default:
+        return g === 'velero.io' ? "Velero's server stops acting on it." : 'Kubernetes deletes it.';
+    }
   switch (o?.kind) {
     case 'Backup':
       return "Velero's server picks it up and runs the backup.";
@@ -233,7 +246,7 @@ function ChangeDialog({ o, onClose }: { o: ChangeOptions; onClose: (ok: boolean)
         )}
         <Box sx={{ fontSize: t.type.body, color: t.muted }}>
           {verb} {what}
-          {steps.length > 1 ? `, and ${steps.length - 1} other ${steps.length === 2 ? 'object' : 'objects'} (in the order shown)` : ''} in Kubernetes. {o.note ?? actorNote(subject)}
+          {steps.length > 1 ? `, and ${steps.length - 1} other ${steps.length === 2 ? 'object' : 'objects'} (in the order shown)` : ''} in Kubernetes. {o.note ?? actorNote(subject, o.op)}
         </Box>
         <Box
           component="pre"

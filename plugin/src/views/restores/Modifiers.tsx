@@ -42,6 +42,7 @@ import { Field, FormSection, KeyValueInput, ListInput, RadioRows, TextInput, Yam
 import { Action, Empty, IconAction, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
+import { deleteConfigMap, useNamedConfigMaps } from '../server/cm';
 
 const editReason = (v: VeleroData) => (v.permissions.editConfigMaps === false ? 'Your role cannot change the ConfigMaps Velero reads (cellar-admin)' : null);
 
@@ -163,6 +164,7 @@ function ModifierEditor({ name, initialName }: { name: string; initialName?: str
   const t = useTokens();
   const v = useVelero();
   const nav = useNav();
+  const named = useNamedConfigMaps();
   const isNew = name === 'new';
   const live = isNew ? null : v.configMaps.items.find(c => c.metadata.name === name) ?? null;
   const text = live ? modifierText(live) : null;
@@ -221,6 +223,17 @@ function ModifierEditor({ name, initialName }: { name: string; initialName?: str
     });
   };
   const reason = editReason(v) ?? badName ?? (problems.length ? 'Fix the problems first' : null);
+  const remove = () =>
+    live &&
+    deleteConfigMap({
+      cm: live,
+      what: 'resource modifiers',
+      consequences: [
+        usedBy ? `${usedBy} ${usedBy === 1 ? 'restore names' : 'restores name'} it: they are done, and keep what it changed.` : 'No restore names it.',
+        'A restore that names it from now on fails validation.',
+      ],
+      onDone: () => nav.go('restores', 'modifiers'),
+    });
   return (
     <Page
       title={isNew ? 'New resource modifiers' : `Resource modifiers ${name}`}
@@ -289,6 +302,11 @@ function ModifierEditor({ name, initialName }: { name: string; initialName?: str
             </Box>
           )}
           <Box sx={{ flex: 1 }} />
+          {!isNew && (
+            <Action color="error" icon="mdi:delete-outline" onClick={remove} reason={editReason(v) ?? (named.has(name) ? `The server flag --default-resource-modifier-configmap names it: Velero would not start without it` : null)}>
+              Delete
+            </Action>
+          )}
           <LinkAction to={hrefFor('restores', 'modifiers')} variant="text">
             Cancel
           </LinkAction>
@@ -325,8 +343,17 @@ function PluginMapping({ action }: { action: PluginAction }) {
         isClass ? 'Claims, volumes and StatefulSet claim templates of a listed class get the new one.' : 'Images of pods and their controllers that contain the old part get it replaced by the new one.',
       ],
       note: 'Velero reads it by its labels, at each restore.',
-      });
+    });
   };
+  const remove = (cm: Obj) =>
+    deleteConfigMap({
+      cm,
+      what: `the ${isClass ? 'storage class' : 'image'} mapping`,
+      consequences: [
+        found.length > 1 ? 'The other ConfigMap with the label is then the only one: Velero uses it from the next restore.' : `Restores from now on keep ${isClass ? 'the storage classes' : 'the images'} of the backup.`,
+        'Restores already done are not changed.',
+      ],
+    });
   const bad = isClass ? Object.entries(data).filter(([, to]) => to && !classes.includes(to)) : Object.entries(data).filter(([, x]) => !imageRule(x));
   return (
     <Panel
@@ -342,6 +369,13 @@ function PluginMapping({ action }: { action: PluginAction }) {
       {found.length > 1 ? (
         <Notice tone="err" title="Two ConfigMaps carry its label">
           Velero refuses both: every restore fails on the objects this action handles. Keep one of {found.map(c => c.metadata.name).join(', ')} and delete the others.
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+            {found.map(c => (
+              <Action key={c.metadata.name} color="error" icon="mdi:delete-outline" onClick={() => remove(c)} reason={editReason(v)}>
+                {`Delete ${c.metadata.name}`}
+              </Action>
+            ))}
+          </Box>
         </Notice>
       ) : (
         <>
@@ -361,6 +395,11 @@ function PluginMapping({ action }: { action: PluginAction }) {
             <Action variant="contained" onClick={save} reason={editReason(v) ?? (JSON.stringify(data) === JSON.stringify(live?.data ?? {}) ? 'Nothing changed' : null)}>
               {live ? 'Save' : 'Create'}
             </Action>
+            {live && (
+              <Action color="error" icon="mdi:delete-outline" onClick={() => remove(live)} reason={editReason(v)}>
+                Delete
+              </Action>
+            )}
           </Box>
         </>
       )}

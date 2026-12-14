@@ -234,7 +234,7 @@ export function RestoreWizard({ query }: ViewProps) {
         }
       />
 
-      {(report?.conflicts.length || report?.unknown.length || missing.length || needs.length) && (
+      {!!(report?.conflicts.length || report?.unknown.length || missing.length || needs.length) && (
         <Panel title="Before you restore">
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, fontSize: t.type.body }}>
             {report && report.conflicts.length > 0 && (

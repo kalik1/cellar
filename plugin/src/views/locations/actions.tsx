@@ -149,9 +149,9 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
             {count(n, 'backup is', 'backups are')} kept at {name}. Deleting the location deletes no data: {n === 1 ? 'it stays' : 'they stay'} in the bucket.
           </p>
           <p>
-            {n === 1 ? 'Its record' : 'Their records'} can stay listed, unusable until a location named {name} exists again (adding it back makes them usable), or be forgotten, as{' '}
-            <Mono>velero backup-location delete</Mono> does: the records go, the data stays in the bucket, and Velero lists them again when a location with that bucket and prefix
-            comes back.
+            {n === 1 ? 'Its record' : 'Their records'} can stay listed, unusable until a location named {name} exists again (adding it back makes {n === 1 ? 'it' : 'them'} usable), or
+            be forgotten, as <Mono>velero backup-location delete</Mono> does: the {n === 1 ? 'record goes' : 'records go'}, the data stays in the bucket, and Velero lists{' '}
+            {n === 1 ? 'it' : 'them'} again when a location with that bucket and prefix comes back.
           </p>
         </>
       ) : (
@@ -163,7 +163,7 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
               {
                 id: 'forget',
                 label: `Also forget its ${count(n, 'backup')}${repos.length ? ` and ${count(repos.length, 'repository record')}` : ''}`,
-                help: 'Only the records go: the data stays in the bucket.',
+                help: `Only the ${n === 1 ? 'record goes' : 'records go'}: the data stays in the bucket.`,
                 reason: v.permissions.forgetBackups === false ? FORGET_REASON : null,
               },
             ]
@@ -180,7 +180,7 @@ export async function deleteLocation(v: VeleroData, l: BackupStorageLocation, on
   if (d.backups.length)
     consequences.push(
       forget
-        ? `${count(d.backups.length, 'backup record is', 'backup records are')} forgotten after the location is gone: their data stays in the bucket, and a location with that bucket and prefix lists them again.`
+        ? `${count(d.backups.length, 'backup record is', 'backup records are')} forgotten after the location is gone: ${d.backups.length === 1 ? 'its data stays' : 'their data stays'} in the bucket, and a location with that bucket and prefix lists ${d.backups.length === 1 ? 'it' : 'them'} again.`
         : `${count(d.backups.length, 'backup stays', 'backups stay')} listed, unusable until a location named ${name} exists again.`
     );
   if (d.schedules.length) consequences.push(`${d.schedules.map(s => s.metadata.name).join(', ')} ${d.schedules.length === 1 ? 'names' : 'name'} it: their next backups fail validation until they name another location.`);
