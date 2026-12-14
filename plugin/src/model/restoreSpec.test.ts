@@ -1,5 +1,5 @@
 import { outcomesByNamespace, restoredItems, restoredVolumes, restoreOperations } from './restoreFiles';
-import { mappingRows, mappingWords, namespacesInList, restoreFromChoices, restoreName, restoreProblems, restoreSource, sourceNamespaces } from './restoreSpec';
+import { mappingRows, mappingWords, namespacesInList, restoreFromChoices, restoreName, restoreProblems, restoresClusterObjects, restoreSource, sourceNamespaces } from './restoreSpec';
 import { backup, location, T } from './testing';
 
 const NOW = T('2026-12-14T12:00:00Z');
@@ -116,5 +116,16 @@ describe("a restore's files, either way", () => {
     expect(restoredVolumes({ csiSnapshotRestores: '<none included>', podVolumeRestores: '<none included>' })).toEqual([]);
     expect(restoreOperations(d)[0]).toMatchObject({ id: 'dd-1', phase: 'Completed', done: 5, total: 5, action: 'velero.io/csi-pvc-restorer' });
     expect(restoreOperations([{ spec: { operationID: 'x', restoreItemAction: 'a', resourceIdentifier: { Resource: 'persistentvolumeclaims', Namespace: 'n', Name: 'p' } }, status: { phase: 'Completed' } }])[0].resource).toBe('persistentvolumeclaims n/p');
+  });
+});
+
+describe('restoresClusterObjects (Velero 1.19, resource-filtering.md)', () => {
+  it('true: all; false: none; unset: only when every namespace is restored', () => {
+    expect(restoresClusterObjects({ includeClusterResources: true, includedNamespaces: ['shop'] })).toBe(true);
+    expect(restoresClusterObjects({ includeClusterResources: false })).toBe(false);
+    expect(restoresClusterObjects({})).toBe(true);
+    expect(restoresClusterObjects({ includedNamespaces: ['*'], namespaceMapping: { shop: 'shop-copy' } })).toBe(true);
+    expect(restoresClusterObjects({ includedNamespaces: ['shop'] })).toBe(false);
+    expect(restoresClusterObjects({ excludedNamespaces: ['kube-system'] })).toBe(false);
   });
 });

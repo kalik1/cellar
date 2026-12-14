@@ -24,7 +24,7 @@ import { WHERE_WORDS } from '../../model/durability';
 import { count, dateTime, relative } from '../../model/format';
 import { labelValue, nameProblem } from '../../model/names';
 import { backupPhase, isBackupFinal, isRestorable } from '../../model/phase';
-import { mappingRows, mappingWords, namespacesInList, RestoreChoices, restoreFromChoices, restoreName, restoreProblems, restoreSource, RestoreWhat, sourceNamespaces } from '../../model/restoreSpec';
+import { mappingRows, mappingWords, namespacesInList, RestoreChoices, restoreFromChoices, restoreName, restoreProblems, restoresClusterObjects, restoreSource, RestoreWhat, sourceNamespaces } from '../../model/restoreSpec';
 import { backupTime } from '../../model/runs';
 import { Backup, LABELS, Restore } from '../../model/types';
 import { hrefFor, useNav, ViewProps } from '../../shell/nav';
@@ -106,8 +106,8 @@ export function RestoreWizard({ query }: ViewProps) {
   const [report, setReport] = React.useState<ConflictReport | null>(null);
   const [checking, setChecking] = React.useState(false);
   const targets = rows.filter(r => r.restored && r.exists);
-  // Cluster-wide objects keep their names whatever the mapping: checked unless the restore leaves them out.
-  const clusterScoped = spec?.includeClusterResources !== false;
+  // Cluster-wide objects keep their names whatever the mapping: checked when the restore brings them back.
+  const clusterScoped = restoresClusterObjects(spec);
   const mapped = Object.entries(spec?.namespaceMapping ?? {}).some(([a, b]) => b && a !== b);
   const sig = JSON.stringify([targets.map(r => `${r.source}>${r.target}`), !!list.data, clusterScoped]);
   React.useEffect(() => {
@@ -131,7 +131,7 @@ export function RestoreWizard({ query }: ViewProps) {
   const found = (ns: string) => (report ? report.conflicts.filter(c => c.namespace === ns).reduce((n, c) => n + c.names.length, 0) : undefined);
   const clusterFound = report ? report.conflicts.filter(c => !c.namespace) : [];
   // Mapping renames namespaces only: "Update them" then changes the originals' cluster-wide objects.
-  const updatesOriginals = mapped && spec?.existingResourcePolicy === 'update';
+  const updatesOriginals = mapped && spec?.existingResourcePolicy === 'update' && clusterScoped;
   const mine = (l: { metadata: { labels?: Record<string, string> } }[]) => l.filter(o => o.metadata.labels?.[LABELS.backupName] === labelValue(b?.metadata.name ?? ''));
   const needs = storageNeeds(mine(readItems(v.dataUploads) ?? []) as any, snapshotDrivers(infos.data?.json), v.storageClasses.items);
   const missing = needs.filter(n => !n.present);
@@ -236,7 +236,7 @@ export function RestoreWizard({ query }: ViewProps) {
                     : report && !report.unknown.some(u => u.includes('cluster-wide'))
                     ? 'None of them exists now.'
                     : 'Cellar could not check all of them.'}{' '}
-                  To leave the originals as they are, keep existing objects as they are, or restore without cluster objects.
+                  To leave the originals as they are, keep existing objects as they are, or restore some namespaces only (Velero then leaves cluster objects out).
                 </Box>
               </Box>
             )}

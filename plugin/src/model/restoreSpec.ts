@@ -176,6 +176,21 @@ export function restoreSource(spec: Restore['spec'] | undefined, backups: Backup
 }
 
 /** The mapping in words: "wiki into wiki-restored", "every namespace in place". `sources`: the backup's namespaces, when known. */
+/**
+ * Whether a restore brings back the backup's cluster-scoped objects (CRDs,
+ * cluster roles, storage classes), Velero 1.19 (docs resource-filtering.md):
+ * includeClusterResources true, all; false, none; unset, all when it
+ * restores every namespace, else only those an action pulls in (a claim's
+ * volume).
+ */
+export function restoresClusterObjects(spec: Restore['spec'] | undefined): boolean {
+  const ic = spec?.includeClusterResources;
+  if (ic === true) return true;
+  if (ic === false) return false;
+  const inc = spec?.includedNamespaces ?? [];
+  return (inc.length === 0 || inc.includes('*')) && !(spec?.excludedNamespaces ?? []).length;
+}
+
 export function mappingWords(spec: Restore['spec'] | undefined, sources?: string[]): string {
   const map = Object.entries(spec?.namespaceMapping ?? {});
   const inc = (spec?.includedNamespaces ?? []).filter(n => n !== '*');
