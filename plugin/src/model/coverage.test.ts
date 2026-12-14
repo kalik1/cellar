@@ -71,9 +71,11 @@ describe('coverage of the Velero v1.19.0 CRDs', () => {
     }
   });
 
-  it('the Backups and Schedules screens are built; the rest says which screen is pending', () => {
-    for (const kind of ['Backup', 'DeleteBackupRequest', 'Schedule']) expect(COVERAGE[kind].filter(e => e.status !== 'done').map(e => `${kind} ${e.path}`)).toEqual([]);
+  it('the Backups, Schedules and Restores screens are built; the rest says which screen is pending', () => {
+    for (const kind of ['Backup', 'DeleteBackupRequest', 'Schedule', 'Restore']) expect(COVERAGE[kind].filter(e => e.status !== 'done').map(e => `${kind} ${e.path}`)).toEqual([]);
     expect(Object.keys(pendingByView())).not.toContain('schedules');
+    expect(Object.keys(pendingByView())).not.toContain('restores');
+    expect(CONFIGMAP_KEYS.filter(k => k.view === 'restores' && k.status !== 'done')).toEqual([]);
   });
 
   it('lists the keys of the ConfigMaps Velero reads', () => {
