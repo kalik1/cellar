@@ -44,4 +44,14 @@ describe('protectionOf (details sections)', () => {
     expect(protectionOf(vm, [vmBackup], [], ns('shop', { 'velero.io/exclude-from-backup': 'true' })).last).toBeUndefined();
     expect(protectionOf(pvc(), backups, schedules, ns('shop')).excluded).toBeNull();
   });
+
+  it('a VM: a backup made for it without its disks is not its recovery point', () => {
+    const vm = obj('VirtualMachine', 'vm1', { apiVersion: 'kubevirt.io/v1', metadata: { name: 'vm1', namespace: 'shop' }, spec: { template: { spec: { volumes: [{ name: 'd', persistentVolumeClaim: { claimName: 'vm1-disk' } }] } } } });
+    const made = (name: string, snapshots: number) => {
+      const b = backup(name, { at: '2026-12-14T04:00:00Z', ns: ['shop'], labels: { 'cellar.magesgate.com/vm': 'vm1', 'cellar.magesgate.com/vm-namespace': 'shop' }, spec: { snapshotMoveData: false } });
+      return { ...b, status: { ...b.status, csiVolumeSnapshotsCompleted: snapshots } };
+    };
+    expect(protectionOf(vm, [made('bare', 0)], [], ns('shop')).last).toBeUndefined();
+    expect(protectionOf(vm, [made('disks', 1)], [], ns('shop')).last?.metadata.name).toBe('disks');
+  });
 });

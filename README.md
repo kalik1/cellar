@@ -28,7 +28,7 @@ the Velero feature.
 | Restores | Every restore and its outcome per namespace; a restore's page (what came back, volumes, item operations, log, problems); the wizard: the mapping from the backup's namespaces to where they go, the objects that already exist there, the storage the volumes need, four questions, then every Restore field; resource modifiers, the storage class and image mappings (create, edit, delete) |
 | Storage locations | The route from this cluster to the bucket and whether it is inside or outside this cluster; Add storage location (S3-compatible, Amazon S3, a bucket in this cluster's Ceph object store); Make default, Edit, Replace credentials (written, never shown), Delete (and, if you choose, forget its backups: the records go, the data stays in the bucket); the CORS rule and command for reading logs in the browser; snapshot locations |
 | Volumes | The method matrix: each StorageClass against snapshot and copy, snapshot only and file copy, ready or why not, with the fix; snapshot classes per CSI driver (Mark for Velero, Unmark); every volume, who uses it and what each schedule does with it; volume policies (form for every key, Velero's own checks, what would happen to each volume) |
-| Virtual machines | With KubeVirt: a rack row per VM, what protects it, its disks and guest freeze; Back up this VM (that VM only, through a volume policy) and Restore this VM |
+| Virtual machines | With KubeVirt: a rack row per VM, what protects it, its disks and guest freeze; Back up this VM (that VM only, through a volume policy; without Velero's KubeVirt plugin, its whole namespace) and Restore this VM |
 | Data movement | The node strip (node agents and the transfers on each node); every upload, download and file copy with why it waits, Cancel; node agent settings (every key, form and JSON), Restart node agents |
 | Repositories | Every backup repository, its maintenance and Jobs; maintenance and repository settings |
 | Server | Version, plugins, every server and node agent flag in words and who sets it, the ConfigMaps the flags name, Pod Security, Ask the server, the server log |
@@ -186,10 +186,15 @@ Cellar lives under `/c/<cluster>/backup`:
   `CRON_TZ=` run in the server's (UTC in Velero's image), and say so.
 - Velero learns new kinds every 5 minutes: right after KubeVirt is
   installed, back up a VM again a few minutes later.
-- Without kubevirt-velero-plugin, a VM backup holds the VirtualMachine
-  object only, not its disks; the VM screens and previews say so. Each
-  "Back up this VM" backup carries one Velero 1.19 warning, "Cannot resolve
-  kind via discovery, using as-is": expected, the VM is still picked.
+- Without kubevirt-velero-plugin, a backup made for one VM holds the
+  VirtualMachine object only, not its disks: Cellar does not count it as
+  the VM's recovery point (the VM list says "the VM object only"), and
+  "Back up this VM" backs up the VM's whole namespace instead. With the
+  plugin, each "Back up this VM" backup carries one Velero 1.19 warning,
+  "Cannot resolve kind via discovery, using as-is": expected, the VM is
+  still picked. A backup counts as a VM's recovery point when it holds the
+  VM's disks: a backup of its whole namespace, or one made for it whose
+  records or status show volumes saved.
 - The Backups section does not show on a VirtualMachine's page: Headlamp
   0.46's custom resource page does not render plugin sections.
 - A bucket in this cluster's Ceph object store (Rook's ObjectBucketClaim)

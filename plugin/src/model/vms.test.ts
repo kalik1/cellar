@@ -1,7 +1,7 @@
 import yaml from 'js-yaml';
 import { parsePolicies } from './policies';
 import { backup, ns, obj, schedule, T } from './testing';
-import { freezeOf, kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmClaims, vmPolicyConfigMap, vmRackRows, vmRestore, vmRows } from './vms';
+import { freezeOf, kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmClaims, vmDisksHeld, vmMethodChoices, vmPolicyConfigMap, vmRackRows, vmRestore, vmRows } from './vms';
 
 // Fixtures shaped as KubeVirt 1.9 serves them (not from a live cluster: the devlab has no KubeVirt).
 const vm = (name: string, o: { status?: string; volumes?: any[] } = {}) =>
@@ -11,6 +11,11 @@ const vm = (name: string, o: { status?: string; volumes?: any[] } = {}) =>
     spec: { template: { spec: { volumes: o.volumes ?? [{ name: 'root', dataVolume: { name: `${name}-root` } }, { name: 'data', persistentVolumeClaim: { claimName: `${name}-data` } }, { name: 'ci', cloudInitNoCloud: {} }] } } },
     status: { printableStatus: o.status ?? 'Running' },
   });
+/** A backup made for one VM, with the volumes its status records (the KubeVirt plugin adds the VM's claims; without it, none). */
+const vmMade = (name: string, at: string, snapshots: number) => {
+  const b = backup(name, { at, ns: ['vms'], labels: { 'cellar.magesgate.com/vm': 'db', 'cellar.magesgate.com/vm-namespace': 'vms' }, spec: { resourcePolicy: { kind: 'configmap', name: 'cellar-vm-vms-db' }, snapshotMoveData: false } });
+  return { ...b, status: { ...b.status, csiVolumeSnapshotsCompleted: snapshots } };
+};
 const vmi = (name: string, o: { agent?: boolean; skip?: boolean } = {}) =>
   obj('VirtualMachineInstance', name, {
     metadata: { name, namespace: 'vms', annotations: o.skip ? { 'kubevirt.io/skip-backup-hooks': 'true' } : undefined },
@@ -43,7 +48,7 @@ describe('virtual machines', () => {
       schedules: [schedule('nightly', '0 2 * * *', { created: '2026-12-01T00:00:00Z', ns: ['vms'] })],
       backups: [
         backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] }),
-        backup('db-only', { at: '2026-12-14T01:00:00Z', ns: ['vms'], labels: { 'cellar.magesgate.com/vm': 'db', 'cellar.magesgate.com/vm-namespace': 'vms' }, spec: { resourcePolicy: { kind: 'configmap', name: 'cellar-vm-vms-db' } } }),
+        vmMade('db-only', '2026-12-14T01:00:00Z', 2),
         backup('apps', { at: '2026-12-14T00:30:00Z', ns: ['vms'], spec: { labelSelector: { matchLabels: { app: 'x' } } } }),
         backup('other', { at: '2026-12-14T00:00:00Z', ns: ['shop'] }),
       ],
@@ -110,5 +115,39 @@ describe('virtual machines', () => {
     const b = backup('db-1', { at: '2026-12-14T01:00:00Z', ns: ['vms'] });
     expect(vmRestore(b, vm('db'), { name: 'r', veleroNs: 'velero' }).spec).toEqual({ backupName: 'db-1', includedNamespaces: ['vms'], restorePVs: true });
     expect(vmRestore(b, vm('db'), { name: 'r', veleroNs: 'velero', targetNamespace: 'vms-copy' }).spec?.namespaceMapping).toEqual({ vms: 'vms-copy' });
+  });
+
+  it('a backup is the VM\'s recovery point only when it holds its disks (no KubeVirt plugin: the VM object only)', () => {
+    expect(vmDisksHeld('all', vm('db'), null)).toBe(true);
+    expect(vmDisksHeld('part', vm('db'), null)).toBe(false);
+    expect(vmDisksHeld('vm', vm('db'), { copied: 0, files: 0, snapshots: 0, native: 0, estimated: false })).toBe(false);
+    expect(vmDisksHeld('vm', vm('db'), { copied: 2, files: 0, snapshots: 0, native: 0, estimated: false })).toBe(true);
+    expect(vmDisksHeld('vm', vm('db', { volumes: [{ name: 'ci', cloudInitNoCloud: {} }] }), null)).toBe(true);
+    const rows = vmRows({
+      vms: [vm('db')],
+      vmis: [],
+      namespaces: [ns('vms')],
+      schedules: [],
+      backups: [backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] }), vmMade('db-bare', '2026-12-14T01:00:00Z', 0)],
+    });
+    expect(rows[0].last?.metadata.name).toBe('vms-1');
+    expect(rows[0].objectOnly?.metadata.name).toBe('db-bare');
+    expect(rows[0].backups.map(b => [b.backup.metadata.name, b.disks])).toEqual([
+      ['db-bare', false],
+      ['vms-1', true],
+    ]);
+    const rack = vmRackRows(rows, { from: T('2026-12-13T00:00:00Z'), to: T('2026-12-15T03:00:00Z'), now: T('2026-12-14T03:00:00Z'), allBackups: [], defaultTtlMs: 30 * 86_400_000 });
+    expect(rack[0].marks.filter(m => m.kind === 'backup').map(m => [m.backup?.metadata.name, !!m.partial])).toEqual([
+      ['vms-1', false],
+      ['db-bare', true],
+    ]);
+  });
+
+  it('Back up this VM starts on a way that can be used', () => {
+    expect(vmMethodChoices({ agents: true, csiEnabled: true }).start).toBe('snapshot-and-copy');
+    expect(vmMethodChoices({ agents: false, csiEnabled: true }).start).toBe('snapshot');
+    const none = vmMethodChoices({ agents: true, csiEnabled: false });
+    expect(none.choices.every(c => c.reason)).toBe(true);
+    expect(none.choices[0].reason).toMatch(/EnableCSI/);
   });
 });

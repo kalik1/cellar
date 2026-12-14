@@ -30,6 +30,7 @@
  *   resource policy ConfigMap.
  */
 
+import { VolumeCounts,volumeCounts } from './durability';
 import { labelValue } from './names';
 import { isRestorable } from './phase';
 import { POLICY_VERSION } from './policies';
@@ -96,6 +97,24 @@ export function vmCoverage(spec: BackupSpec | undefined, labels: Record<string, 
   return 'all';
 }
 
+/**
+ * Whether a backup that covers a VM holds its disks, which is what makes it
+ * the VM's recovery point. A backup of its whole namespace holds its claims.
+ * One made for the VM holds them only when it saved volumes (data-mover
+ * copies, snapshots, file copies, from its records or its status): the
+ * KubeVirt plugin adds the VM's claims; without it Velero saves the
+ * VirtualMachine object only (seen on 1.19.0). A VM without a claim has no
+ * disk to hold. Part of a namespace (filters) may miss the VM: never.
+ */
+export function vmDisksHeld(cover: VmCover, vm: Obj, counts: VolumeCounts | null): boolean {
+  if (cover === 'part') return false;
+  if (cover === 'all' || !vmClaims(vm).length) return true;
+  return !!counts && counts.copied + counts.files + counts.snapshots + counts.native > 0;
+}
+
+/** A backup's volume counts from its status alone (no DataUpload or PodVolumeBackup list at hand). */
+export const statusCounts = (b: Backup): VolumeCounts => volumeCounts(b, { dataUploads: null, podVolumeBackups: null });
+
 export interface VmRow {
   vm: Obj;
   key: string;
@@ -104,13 +123,16 @@ export interface VmRow {
   claims: string[];
   /** Schedules that cover it (template), with how. */
   schedules: { schedule: Schedule; cover: VmCover }[];
-  /** Backups that may hold it, newest first. */
-  backups: { backup: Backup; cover: VmCover }[];
-  /** The newest recovery point (Completed or PartiallyFailed) made for it or of its whole namespace. */
+  /** Backups that may hold it, newest first; `disks`: it holds the VM's disks (vmDisksHeld). */
+  backups: { backup: Backup; cover: VmCover; disks: boolean }[];
+  /** The newest recovery point (Completed or PartiallyFailed) made for it or of its whole namespace, holding its disks. */
   last?: Backup;
+  /** The newest backup made for it that holds the VirtualMachine object only (no disk), when newer than `last`. */
+  objectOnly?: Backup;
 }
 
-export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; schedules: Schedule[]; namespaces: Obj[]; kubevirtCr?: Obj | null }): VmRow[] {
+export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; schedules: Schedule[]; namespaces: Obj[]; kubevirtCr?: Obj | null; volumesOf?: (b: Backup) => VolumeCounts }): VmRow[] {
+  const volumesOf = input.volumesOf ?? statusCounts;
   return [...input.vms]
     .sort((a, b) => `${a.metadata.namespace}/${a.metadata.name}`.localeCompare(`${b.metadata.namespace}/${b.metadata.name}`))
     .map(vm => {
@@ -124,9 +146,11 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
         .filter(b => !madeBefore(b, vm))
         .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, nsObj) }))
         .filter((x): x is { backup: Backup; cover: VmCover } => !!x.cover)
+        .map(x => ({ ...x, disks: vmDisksHeld(x.cover, vm, volumesOf(x.backup)) }))
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));
-      const last = backups.find(x => x.cover !== 'part' && isRestorable(x.backup))?.backup;
-      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last };
+      const last = backups.find(x => x.disks && isRestorable(x.backup))?.backup;
+      const objectOnly = backups.find(x => x.cover === 'vm' && !x.disks && isRestorable(x.backup) && (!last || backupTime(x.backup) > backupTime(last)))?.backup;
+      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly };
     });
 }
 
@@ -134,10 +158,11 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
 export function vmRackRows(rows: VmRow[], opts: { from: number; to: number; now: number; allBackups: Backup[]; defaultTtlMs: number }): RackRow[] {
   return rows.map(r => {
     const marks: RackMark[] = [];
-    for (const { backup, cover } of r.backups) {
+    for (const { backup, disks } of r.backups) {
       const t = backupTime(backup);
       if (t < opts.from || t > opts.to) continue;
-      marks.push({ ...backupMark(backup, opts.now), key: `b:${backup.metadata.name}:${r.key}`, partial: cover === 'part' });
+      // Part of the namespace, or the VM object without its disks: not a whole recovery point.
+      marks.push({ ...backupMark(backup, opts.now), key: `b:${backup.metadata.name}:${r.key}`, partial: !disks });
     }
     for (const { schedule } of r.schedules) {
       if (schedule.spec?.paused || schedule.status?.phase === 'FailedValidation') continue;
@@ -220,6 +245,20 @@ export function vmBackup(vm: Obj, o: { name: string; veleroNs: string; volumes: 
       ...(o.ttl ? { ttl: o.ttl } : {}),
     },
   };
+}
+
+/**
+ * How Back up this VM may save the disks: snapshot and copy (needs a node
+ * agent and CSI snapshots), snapshot only (needs CSI snapshots), each with
+ * why it cannot be used; and the one to start on, the first usable one.
+ * File copy is not offered: VM disks are often block volumes.
+ */
+export function vmMethodChoices(o: { agents: boolean; csiEnabled: boolean }): { choices: { value: 'snapshot-and-copy' | 'snapshot'; reason: string | null }[]; start: 'snapshot-and-copy' | 'snapshot' } {
+  const choices = (['snapshot-and-copy', 'snapshot'] as const).map(value => ({
+    value,
+    reason: value === 'snapshot-and-copy' && !o.agents ? 'No node agent runs: nothing can copy the snapshots out.' : !o.csiEnabled ? 'Velero runs without CSI snapshots (EnableCSI).' : null,
+  }));
+  return { choices, start: (choices.find(c => !c.reason) ?? choices[0]).value };
 }
 
 /** What a VM backup holds, in words (for the change preview). */

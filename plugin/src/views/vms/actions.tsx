@@ -5,7 +5,9 @@
  * VM (namespacedFilterPolicies, Velero 1.19; src/model/vms.ts says why not
  * a label selector or narrowed resources). The policy ConfigMap is made
  * once per VM (create, previewed), then the Backup (previewed, a task
- * that waits for Velero's result).
+ * that waits for Velero's result). Without Velero's KubeVirt plugin such a
+ * backup holds the VirtualMachine object only: the dialog backs up the
+ * VM's whole namespace instead, and says why.
  *
  * Restore: from a backup made for the VM, Cellar's own simple restore
  * (to its namespace or another one); from a backup of its namespace, the
@@ -20,19 +22,19 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import React from 'react';
 import { readItems, useVelero, VeleroData } from '../../api/velero';
-import { KEEP_CHOICES } from '../../model/backupSpec';
+import { backupFromChoices, KEEP_CHOICES } from '../../model/backupSpec';
 import { relative, spanWords, toGoDuration } from '../../model/format';
 import { suggestName } from '../../model/names';
 import { isRestorable } from '../../model/phase';
 import { backupTime } from '../../model/runs';
 import { Backup, Obj } from '../../model/types';
-import { kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmPolicyConfigMap, vmPolicyName, vmRestore, VmRow } from '../../model/vms';
+import { kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmMethodChoices, vmPolicyConfigMap, vmPolicyName, vmRestore, VmRow } from '../../model/vms';
 import { Method, METHOD_MEANING, METHOD_WORDS, methodSpec } from '../../model/volumes';
 import { backupHref, restoreFromHref } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
 import { openDialog } from '../../ui/dialogs';
 import { RadioRows, SelectInput, TextInput } from '../../ui/form';
-import { LinkAction, Mono, Notice } from '../../ui/kit';
+import { Action, LinkAction, Mono, Notice } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
 
 /* ------------------------------------------------------------- back up */
@@ -48,7 +50,11 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
   const v = live ?? opened;
   const cms = readItems(v.configMaps) ?? [];
   const agents = v.nodeAgents.present && v.nodeAgents.ready > 0;
-  const [method, setMethod] = React.useState<Method>(agents ? 'snapshot-and-copy' : 'snapshot');
+  const ways = vmMethodChoices({ agents, csiEnabled: v.server.csiEnabled });
+  const methods = ways.choices.map(c => ({ ...c, title: METHOD_WORDS[c.value], text: METHOD_MEANING[c.value] }));
+  // Start on the first way that can be used; Review stays off while the chosen one cannot.
+  const [method, setMethod] = React.useState<Method>(ways.start);
+  const methodReason = methods.find(m => m.value === method)?.reason ?? null;
   const [location, setLocation] = React.useState<string | undefined>(v.defaultLocation?.metadata.name ?? v.locations.items[0]?.metadata.name);
   const [ttl, setTtl] = React.useState(v.server.defaults.backupTTLms);
   const ns = vm.metadata.namespace ?? '';
@@ -58,7 +64,26 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
   // A ConfigMap of that name that says something else is replaced: a wrong policy would back up the whole namespace.
   const hasPolicy = !!existing && JSON.stringify(existing.data ?? {}) === JSON.stringify(want.data);
   const plugin = kubevirtPluginLoaded(v.server.plugins);
+  /** Without the plugin: a backup of the VM's whole namespace, which holds its claims with their data. */
+  const backUpNamespace = () => {
+    close();
+    const name = suggestName(ns, Date.now());
+    const b = backupFromChoices({ what: { kind: 'namespaces', namespaces: [ns] }, method, location, ttlMs: ttl }, { name, namespace: v.ns });
+    previewChange({
+      title: `Back up the namespace ${ns}, for the VM ${vm.metadata.name}`,
+      op: 'create',
+      after: b,
+      action: 'Back up now',
+      consequences: [
+        `The whole namespace ${ns}: the VM ${vm.metadata.name}, its claims with their data (${METHOD_WORDS[method].toLowerCase()}), and every other object in it.`,
+        "Without Velero's KubeVirt plugin, not the plugin's handling of the VM's graph (DataVolumes, the running instance): a restore may import a DataVolume again (read from KubeVirt's code, not verified here).",
+        `Kept for ${spanWords(ttl)}.`,
+      ],
+      until: { type: 'phase', kind: 'Backup', namespace: v.ns, name, done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'], missingMs: 60_000 },
+    });
+  };
   const go = async () => {
+    if (!plugin) return backUpNamespace();
     close();
     if (!hasPolicy) {
       const cm = existing ? { ...existing, apiVersion: 'v1', kind: 'ConfigMap', data: want.data, metadata: { ...existing.metadata, labels: { ...(existing.metadata.labels ?? {}), ...(want.metadata.labels ?? {}) } } } : want;
@@ -97,30 +122,18 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
         Back up the VM {vm.metadata.name}
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-          {plugin ? 'The VM with its disks, running instance and what it references, from the namespace ' : 'The VirtualMachine object only, from the namespace '}
-          <Mono>{ns}</Mono>
-          {plugin ? '; nothing else of the namespace.' : ": without Velero's KubeVirt plugin, not its disks or running instance."}
-        </Box>
         {plugin ? (
-          <>
-            <RadioRows<Method>
-              name="vm-method"
-              label="How its disks are saved"
-              value={method}
-              onChange={setMethod}
-              choices={(['snapshot-and-copy', 'snapshot'] as Method[]).map(m => ({
-                value: m,
-                title: METHOD_WORDS[m],
-                text: METHOD_MEANING[m],
-                reason: m === 'snapshot-and-copy' && !agents ? 'No node agent runs: nothing can copy the snapshots out.' : !v.server.csiEnabled ? 'Velero runs without CSI snapshots (EnableCSI).' : null,
-              }))}
-            />
-            <Box sx={{ fontSize: t.type.small, color: t.muted }}>File copy is not offered: VM disks are often block volumes, which have no files to copy.</Box>
-          </>
+          <Box sx={{ fontSize: t.type.body, color: t.muted }}>
+            The VM with its disks, running instance and what it references, from the namespace <Mono>{ns}</Mono>; nothing else of the namespace.
+          </Box>
         ) : (
-          <Box sx={{ fontSize: t.type.small, color: t.muted }}>No disk to save: without the plugin, the backup holds no volume of the VM.</Box>
+          <Box sx={{ fontSize: t.type.body, color: t.muted }}>
+            The whole namespace <Mono>{ns}</Mono>, the VM&apos;s disks with it: without Velero&apos;s KubeVirt plugin a backup made for one VM would hold its VirtualMachine object
+            only.
+          </Box>
         )}
+        <RadioRows<Method> name="vm-method" label="How its disks are saved" value={method} onChange={setMethod} choices={methods} />
+        <Box sx={{ fontSize: t.type.small, color: t.muted }}>File copy is not offered: VM disks are often block volumes, which have no files to copy.</Box>
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <SelectInput value={location} onChange={setLocation} options={v.locations.items.map(l => ({ value: l.metadata.name, label: `${l.metadata.name}${l.spec?.default ? ' (default)' : ''}` }))} empty="Storage location" />
           <SelectInput
@@ -129,7 +142,7 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
             options={[...KEEP_CHOICES, ...(KEEP_CHOICES.some(k => k.ms === ttl) ? [] : [{ ms: ttl, words: spanWords(ttl) }])].map(k => ({ value: String(k.ms), label: `Keep ${k.words}` }))}
           />
         </Box>
-        {!hasPolicy && (
+        {plugin && !hasPolicy && (
           <Notice tone="idle">
             First Cellar creates the policy that picks this VM (<Mono>{policyName}</Mono>); you see both changes before they are made.
           </Notice>
@@ -139,9 +152,9 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
         <Button onClick={close} color="inherit" sx={{ textTransform: 'none' }}>
           Cancel
         </Button>
-        <Button onClick={go} variant="contained" disabled={!location} sx={{ textTransform: 'none' }}>
+        <Action variant="contained" onClick={go} reason={!location ? 'Choose a storage location' : methodReason}>
           Review
-        </Button>
+        </Action>
       </DialogActions>
     </Dialog>
   );
@@ -157,7 +170,7 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
   const t = useTokens();
   const points = r.backups.filter(x => isRestorable(x.backup));
   // Start on the newest point that surely holds the VM (made for it, or its whole namespace).
-  const [pick, setPick] = React.useState<string | undefined>((points.find(x => x.cover !== 'part') ?? points[0])?.backup.metadata.name);
+  const [pick, setPick] = React.useState<string | undefined>((points.find(x => x.disks) ?? points.find(x => x.cover !== 'part') ?? points[0])?.backup.metadata.name);
   const ns = r.vm.metadata.namespace ?? '';
   const [target, setTarget] = React.useState<string | undefined>(ns);
   const chosen = points.find(x => x.backup.metadata.name === pick);
@@ -205,7 +218,14 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
             choices={points.slice(0, 8).map(x => ({
               value: x.backup.metadata.name,
               title: `${x.backup.metadata.name}, ${relative(backupTime(x.backup), now)}`,
-              text: x.cover === 'vm' ? 'Made for this VM.' : x.cover === 'all' ? 'A backup of its whole namespace: the restore wizard picks what to bring back.' : 'Part of its namespace: it may not hold the VM.',
+              text:
+                x.cover === 'vm'
+                  ? x.disks
+                    ? 'Made for this VM, with its disks.'
+                    : 'Made for this VM: the VM object only, no disk.'
+                  : x.cover === 'all'
+                  ? 'A backup of its whole namespace: the restore wizard picks what to bring back.'
+                  : 'Part of its namespace: it may not hold the VM.',
             }))}
           />
         )}

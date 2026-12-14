@@ -18,6 +18,7 @@ import Typography from '@mui/material/Typography';
 import React from 'react';
 import { useNow, usePlaces, useVolumeWorld } from '../../api/derived';
 import { readItems, useListState, usePods, useVelero } from '../../api/velero';
+import { volumeCounts } from '../../model/durability';
 import { relative } from '../../model/format';
 import { backupPhase } from '../../model/phase';
 import { FUTURE_MS, RackWindow, WINDOW_MS } from '../../model/rack';
@@ -49,9 +50,19 @@ export function useVmRows(): { rows: VmRow[]; loaded: boolean } {
   const v = useVelero();
   const vmis = useListState(VirtualMachineInstance, { refetchInterval: 60_000 });
   const vmiItems = readItems(vmis);
+  const ups = readItems(v.dataUploads);
+  const pvbs = readItems(v.podVolumeBackups);
   const rows = React.useMemo(
-    () => vmRows({ vms: v.vms.items, vmis: vmiItems ?? [], backups: v.backups.items, schedules: v.schedules.items, namespaces: v.namespaces.items }),
-    [v.vms.items, vmiItems, v.backups.items, v.schedules.items, v.namespaces.items]
+    () =>
+      vmRows({
+        vms: v.vms.items,
+        vmis: vmiItems ?? [],
+        backups: v.backups.items,
+        schedules: v.schedules.items,
+        namespaces: v.namespaces.items,
+        volumesOf: b => volumeCounts(b, { dataUploads: ups, podVolumeBackups: pvbs }),
+      }),
+    [v.vms.items, vmiItems, v.backups.items, v.schedules.items, v.namespaces.items, ups, pvbs]
   );
   return { rows, loaded: v.vms.loaded };
 }
@@ -94,7 +105,7 @@ function VmsHome() {
     ? 'No virtual machine in this cluster.'
     : `${recent === rows.length ? (rows.length === 1 ? 'The virtual machine has' : `All ${rows.length} virtual machines have`) : `${recent} of ${rows.length} virtual machines have`} a recovery point from the last 24 hours.`;
   const more = [
-    !plugin ? 'Velero has no KubeVirt plugin: a backup made for one VM holds the VM object only, not its disks.' : '',
+    !plugin ? 'Velero has no KubeVirt plugin: a backup made for one VM holds the VM object only, so Back up this VM backs up its namespace instead.' : '',
     noAgent ? `${noAgent === 1 ? 'One VM is' : `${noAgent} VMs are`} not frozen during snapshots: crash-consistent copies.` : '',
   ].filter(Boolean);
   return (
@@ -138,10 +149,10 @@ function VmsHome() {
       )}
       {!plugin && v.server.found && (
         <Notice tone="err" title="Velero runs without the KubeVirt plugin">
-          Without kubevirt-velero-plugin, a backup made for one VM (Back up this VM) holds the VirtualMachine object only, not its disks. A backup of the whole namespace
-          holds the claims and their data, but not the plugin&apos;s handling of a VM&apos;s graph: its DataVolumes, the running instance and the launcher pod (a restore may
-          import a DataVolume again). The plugin is an initContainer of the Velero Deployment (quay.io/kubevirt/kubevirt-velero-plugin), added by whoever installed Velero; on
-          k4all, with virtualization on.
+          Without kubevirt-velero-plugin, a backup made for one VM holds the VirtualMachine object only, not its disks: such a backup is not counted as the VM&apos;s recovery
+          point, and Back up this VM backs up the VM&apos;s whole namespace instead. That holds the claims and their data, but not the plugin&apos;s handling of a VM&apos;s graph:
+          its DataVolumes, the running instance and the launcher pod (a restore may import a DataVolume again: read from KubeVirt&apos;s code, not verified here). The plugin is
+          an initContainer of the Velero Deployment (quay.io/kubevirt/kubevirt-velero-plugin), added by whoever installed Velero; on k4all, with virtualization on.
         </Notice>
       )}
       <VmTable rows={rows} now={now} />
@@ -150,7 +161,18 @@ function VmsHome() {
 }
 
 function lastWords(r: VmRow, now: number): React.ReactNode {
-  if (!r.last) return <StateLabel tone="idle">None</StateLabel>;
+  const only = r.objectOnly;
+  const objectOnly = only ? (
+    <Box component="span" sx={{ display: 'block' }}>
+      <StateLabel tone="warn" wrap>
+        {relative(backupTime(only), now)}: the VM object only, no disk
+      </StateLabel>{' '}
+      <RLink to={backupHref(only.metadata.name)} muted>
+        {only.metadata.name}
+      </RLink>
+    </Box>
+  ) : null;
+  if (!r.last) return objectOnly ?? <StateLabel tone="idle">None</StateLabel>;
   const p = backupPhase(r.last);
   return (
     <span>
@@ -158,6 +180,7 @@ function lastWords(r: VmRow, now: number): React.ReactNode {
       <RLink to={backupHref(r.last.metadata.name)} muted>
         {r.last.metadata.name}
       </RLink>
+      {objectOnly}
     </span>
   );
 }
@@ -297,11 +320,16 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
     );
   const d = disks(r);
   const sibling = siblingVmUrl(ns, name);
-  const cols: Column<{ backup: Backup; cover: string }>[] = [
+  const cols: Column<{ backup: Backup; cover: string; disks: boolean }>[] = [
     { id: 'name', header: 'Backup', sort: x => x.backup.metadata.name, cell: x => <RLink to={backupHref(x.backup.metadata.name)}>{x.backup.metadata.name}</RLink>, width: 320 },
     { id: 'when', header: 'Taken', sort: x => backupTime(x.backup), cell: x => relative(backupTime(x.backup), now) },
     { id: 'result', header: 'Result', sort: x => backupPhase(x.backup).word, cell: x => <StateLabel tone={backupPhase(x.backup).tone}>{backupPhase(x.backup).word}</StateLabel> },
-    { id: 'cover', header: 'Holds', sort: x => x.cover, cell: x => (x.cover === 'vm' ? 'This VM only' : x.cover === 'all' ? 'Its whole namespace' : 'Part of its namespace (may miss it)') },
+    {
+      id: 'cover',
+      header: 'Holds',
+      sort: x => x.cover,
+      cell: x => (x.cover === 'vm' ? (x.disks ? 'This VM, with its disks' : 'The VM object only, no disk') : x.cover === 'all' ? 'Its whole namespace' : 'Part of its namespace (may miss it)'),
+    },
   ];
   return (
     <Page
@@ -328,7 +356,8 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
     >
       {!plugin && (
         <Notice tone="err" title="Velero runs without the KubeVirt plugin">
-          Back up this VM would hold the VM object only, without its disks and running instance; a backup of its whole namespace holds its claims.
+          A backup made for this VM would hold the VM object only, without its disks and running instance: Back up this VM backs up its whole namespace instead, which holds its
+          claims.
         </Notice>
       )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 2, alignItems: 'start' }}>

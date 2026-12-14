@@ -8,7 +8,7 @@ import { isRestorable } from '../model/phase';
 import { backupTime } from '../model/runs';
 import { coverage, madeBefore } from '../model/scope';
 import { Backup, LABELS, Obj, Schedule } from '../model/types';
-import { vmCoverage } from '../model/vms';
+import { statusCounts, vmCoverage, vmDisksHeld } from '../model/vms';
 
 /** Why Velero leaves an object out of every backup: the label velero.io/exclude-from-backup=true on it, or on its namespace. */
 export function excludedBy(obj: Obj, nsObj?: Obj | null): 'object' | 'namespace' | null {
@@ -32,10 +32,12 @@ export function protectionOf(
   const space = obj.kind === 'Namespace' ? obj : nsObj ?? null;
   const excluded = excludedBy(obj, space);
   if (excluded) return { schedules: [], ns, excluded };
-  const covers = (spec: Backup['spec'], labels?: Record<string, string>): 'all' | 'part' | null => {
+  const covers = (spec: Backup['spec'], labels?: Record<string, string>, b?: Backup): 'all' | 'part' | null => {
     if (obj.kind === 'VirtualMachine') {
       const c = vmCoverage(spec, labels, obj, space);
-      return c === null ? null : c === 'part' ? 'part' : 'all';
+      if (c === null) return null;
+      // A backup is the VM's recovery point only when it holds its disks (the same rule as the VM list).
+      return c === 'part' || (b && !vmDisksHeld(c, obj, statusCounts(b))) ? 'part' : 'all';
     }
     const c = coverage(spec, ns, space);
     return c === 'none' ? null : c;
@@ -45,7 +47,7 @@ export function protectionOf(
     .filter(x => x.c)
     .map(x => ({ s: x.s, part: x.c === 'part', paused: !!x.s.spec?.paused }));
   const last = backups
-    .filter(b => isRestorable(b) && !madeBefore(b, obj) && covers(b.spec, b.metadata.labels) === 'all')
+    .filter(b => isRestorable(b) && !madeBefore(b, obj) && covers(b.spec, b.metadata.labels, b) === 'all')
     .sort((a, b) => backupTime(b) - backupTime(a))[0];
   return { schedules: scheds, last, ns, excluded: null };
 }

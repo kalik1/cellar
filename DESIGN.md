@@ -306,8 +306,12 @@ plugin/
   this VM's `virtualmachines.kubevirt.io` does not resolve, is used as it is
   (and still picks the VM), and adds one warning to each VM backup (seen on
   1.19.0). The full name stays: it names KubeVirt's API group.
-- Without kubevirt-velero-plugin a VM backup holds the VirtualMachine
-  object only; the VM screens say so. The VM screens were run against
+- Without kubevirt-velero-plugin a backup made for one VM holds the
+  VirtualMachine object only: it is not the VM's recovery point (one rule,
+  `vmDisksHeld`, for the VM list, its rack and the details section: a
+  recovery point holds the VM's disks), and Back up this VM backs up the
+  namespace instead. "A restore may import a DataVolume again" is read
+  from KubeVirt's code, not verified here (no CDI on the devlab). The VM screens were run against
   KubeVirt 1.9.1's CRDs without a controller: what a running KubeVirt adds
   (status, launcher pods, the plugin's graph, guest freeze) is not.
 - Headlamp 0.46's custom resource page does not render plugin sections:
