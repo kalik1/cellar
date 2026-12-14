@@ -1,5 +1,5 @@
-import { backupCoverage, coverage, globRegExp, isWholeCluster, madeBefore, picksObjects, scopeWords, userSpec } from './scope';
-import { backup, ns } from './testing';
+import { backupCoverage, countsDespiteLabel, coverage, excludeLabelSince, globRegExp, isWholeCluster, madeBefore, picksObjects, recordsLabelledNamespaces, scopeWords, userSpec } from './scope';
+import { backup, ns, T } from './testing';
 
 describe('scope', () => {
   it('globs like Velero (1.18 namespace wildcards)', () => {
@@ -49,5 +49,50 @@ describe('what a backup holds of a namespace made after it', () => {
     expect(backupCoverage(b, 'shop', { ...ns('shop'), metadata: { name: 'shop', creationTimestamp: '2026-12-01T00:00:00Z' } })).toBe('all');
     expect(backupCoverage(b, 'shop', ns('shop'))).toBe('all');
     expect(madeBefore(b, null)).toBe(false);
+  });
+});
+
+describe('a namespace labelled now: does the server record the label in its backups?', () => {
+  it('Velero 1.10.0 and newer write labelled namespaces into spec.excludedNamespaces; older ones do not; a tag that is no version is unknown', () => {
+    for (const v of ['v1.19.0', '1.19.0', 'v1.10.0', 'v1.10.0-rc.1', 'v1.11.2', 'v2.0.0']) expect(recordsLabelledNamespaces(v), v).toBe(true);
+    for (const v of ['v1.9.7', 'v1.9.0', 'v1.8.0', 'v0.11.0']) expect(recordsLabelledNamespaces(v), v).toBe(false);
+    for (const v of [undefined, null, '', 'latest', 'main', 'sha256:0123abcd']) expect(recordsLabelledNamespaces(v), String(v)).toBeNull();
+  });
+
+  const managed = (entries: { manager: string; time: string; label: boolean }[]) => ({
+    ...ns('shop', { 'velero.io/exclude-from-backup': 'true' }),
+    metadata: {
+      name: 'shop',
+      labels: { 'velero.io/exclude-from-backup': 'true' },
+      managedFields: entries.map(e => ({
+        manager: e.manager,
+        operation: 'Update',
+        time: e.time,
+        fieldsType: 'FieldsV1',
+        fieldsV1: { 'f:metadata': { 'f:labels': e.label ? { '.': {}, 'f:velero.io/exclude-from-backup': {} } : { 'f:kubernetes.io/metadata.name': {} } } },
+      })),
+    },
+  });
+
+  it('the label\'s time: the newest managedFields entry that owns it; none without one, or without managedFields', () => {
+    const o = managed([
+      { manager: 'kube-apiserver', time: '2026-12-01T00:00:00Z', label: false },
+      { manager: 'kubectl-label', time: '2026-12-14T08:00:00Z', label: true },
+    ]);
+    expect(excludeLabelSince(o)).toBe(T('2026-12-14T08:00:00Z'));
+    expect(excludeLabelSince(managed([{ manager: 'kube-apiserver', time: '2026-12-01T00:00:00Z', label: false }]))).toBeNull();
+    expect(excludeLabelSince(ns('shop', { 'velero.io/exclude-from-backup': 'true' }))).toBeNull();
+    expect(excludeLabelSince(null)).toBeNull();
+  });
+
+  it('which backups may still count: all (by their spec) when recorded; before the label\'s time when not, or unknown; none without a time', () => {
+    const before = backup('b1', { at: '2026-12-14T07:00:00Z', ns: ['shop'] });
+    const after = backup('b2', { at: '2026-12-14T09:00:00Z', ns: ['shop'] });
+    const since = T('2026-12-14T08:00:00Z');
+    expect([before, after].map(b => countsDespiteLabel(b, { recorded: true, since: null }))).toEqual([true, true]);
+    expect([before, after].map(b => countsDespiteLabel(b, null))).toEqual([true, true]);
+    expect([before, after].map(b => countsDespiteLabel(b, { recorded: false, since }))).toEqual([true, false]);
+    expect([before, after].map(b => countsDespiteLabel(b, { recorded: null, since }))).toEqual([true, false]);
+    expect([before, after].map(b => countsDespiteLabel(b, { recorded: null, since: null }))).toEqual([false, false]);
   });
 });

@@ -36,8 +36,8 @@ import { isRestorable } from './phase';
 import { POLICY_VERSION } from './policies';
 import { backupMark, RackMark, RackRow } from './rack';
 import { backupTime, scheduleRuns, scheduleTtl } from './runs';
-import { coverage, excludedBy, madeBefore } from './scope';
-import { Backup, BackupSpec, Obj, Schedule } from './types';
+import { countsDespiteLabel, coverage, excludedBy, LabelDating, madeBefore } from './scope';
+import { Backup, BackupSpec, LABELS, Obj, Schedule } from './types';
 
 /** Labels Cellar puts on a backup of one VM (and its policy ConfigMap). */
 export const VM_LABEL = 'cellar.magesgate.com/vm';
@@ -157,6 +157,8 @@ export interface VmRow {
    * recent, and each is shown with that caveat (vmHeldForSure).
    */
   unsure: boolean;
+  /** Its namespace is labelled now and the server may not record that in its backups: the dating used (approximate). */
+  dated: LabelDating | null;
 }
 
 /** Whether a row's recovery points surely hold the VM: not when the VM itself carries Velero's exclude label. */
@@ -167,8 +169,21 @@ export function vmsRecent(rows: VmRow[], now: number): number {
   return rows.filter(r => vmHeldForSure(r) && r.last && now - backupTime(r.last) <= 86_400_000).length;
 }
 
-/** `sourcesOf`: the DataUpload and PodVolumeBackup lists for a backup's volumes (NO_LISTS when not read). */
-export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; schedules: Schedule[]; namespaces: Obj[]; kubevirtCr?: Obj | null; sourcesOf?: (b: Backup) => VolumeSources }): VmRow[] {
+/**
+ * `sourcesOf`: the DataUpload and PodVolumeBackup lists for a backup's volumes (NO_LISTS when not read).
+ * `datingOf`: for a namespace labelled now, whether the server records the label in its backups and
+ * when it was set (LabelDating); without it, the backups' specs decide.
+ */
+export function vmRows(input: {
+  vms: Obj[];
+  vmis: Obj[];
+  backups: Backup[];
+  schedules: Schedule[];
+  namespaces: Obj[];
+  kubevirtCr?: Obj | null;
+  sourcesOf?: (b: Backup) => VolumeSources;
+  datingOf?: (ns: string) => LabelDating | null;
+}): VmRow[] {
   const sourcesOf = input.sourcesOf ?? (() => NO_LISTS);
   return [...input.vms]
     .sort((a, b) => `${a.metadata.namespace}/${a.metadata.name}`.localeCompare(`${b.metadata.namespace}/${b.metadata.name}`))
@@ -177,6 +192,9 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
       const nsObj = input.namespaces.find(n => n.metadata.name === ns);
       const vmi = input.vmis.find(i => i.metadata.namespace === ns && i.metadata.name === vm.metadata.name) ?? null;
       const excluded = excludedBy(vm, nsObj);
+      // Its namespace labelled now, and a server that may not write that into its backups: dated conservatively.
+      const dating = nsObj?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true' ? input.datingOf?.(ns) ?? null : null;
+      const dated = dating && dating.recorded !== true ? dating : null;
       // An excluded VM gets no credit for schedules: their next backups leave it out.
       const schedules = excluded
         ? []
@@ -186,16 +204,16 @@ export function vmRows(input: { vms: Obj[]; vmis: Obj[]; backups: Backup[]; sche
       // A backup is judged by its own spec, not by the namespace's label as it is now: Velero writes
       // each namespace labelled velero.io/exclude-from-backup=true into spec.excludedNamespaces when
       // it starts a backup (backup_controller.go:539), so a backup made while the label was set
-      // excludes the namespace itself. A label on the VM leaves no trace in the backup.
+      // excludes the namespace itself (Velero 1.10.0 and newer; before, `dated`). A label on the VM leaves no trace in the backup.
       const backups = input.backups
-        .filter(b => !madeBefore(b, vm))
+        .filter(b => !madeBefore(b, vm) && countsDespiteLabel(b, dated))
         .map(b => ({ backup: b, cover: vmCoverage(b.spec, b.metadata.labels, vm, null) }))
         .filter((x): x is { backup: Backup; cover: VmCover } => !!x.cover)
         .map(x => ({ ...x, disks: vmDisksHeld(x.cover, vm, x.backup, sourcesOf(x.backup)) }))
         .sort((a, b) => backupTime(b.backup) - backupTime(a.backup));
       const last = backups.find(x => x.disks && isRestorable(x.backup))?.backup;
       const objectOnly = backups.find(x => x.cover === 'vm' && !x.disks && isRestorable(x.backup) && (!last || backupTime(x.backup) > backupTime(last)))?.backup;
-      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly, excluded, unsure: excluded === 'object' };
+      return { vm, key: `${ns}/${vm.metadata.name}`, vmi, freeze: freezeOf(vm, vmi, input.kubevirtCr), claims: vmClaims(vm), schedules, backups, last, objectOnly, excluded, unsure: excluded === 'object', dated };
     });
 }
 

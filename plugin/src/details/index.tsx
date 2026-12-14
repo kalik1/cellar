@@ -23,19 +23,22 @@ import Box from '@mui/material/Box';
 import React from 'react';
 import { currentCluster } from '../api/client';
 import { useApiGroupServed } from '../api/discovery';
+import { useLabelDating } from '../api/labelDating';
 import { Backup as BackupClass, BackupStorageLocation, DataUpload, PodVolumeBackup, Schedule as ScheduleClass } from '../api/resources';
 import { locationPlace, VolumeSources, WHERE_MEANING, WHERE_WORDS } from '../model/durability';
-import { relative } from '../model/format';
+import { dateTime, relative } from '../model/format';
 import { labelValue } from '../model/names';
 import { backupPhase } from '../model/phase';
 import { backupTime } from '../model/runs';
+import { LabelDating } from '../model/scope';
+import { isVeleroServer, serverInfo } from '../model/server';
 import { Backup, LABELS, Obj, Schedule } from '../model/types';
 import { NO_LISTS, vmMadeBackups } from '../model/vms';
 import { METHOD_WORDS } from '../model/volumes';
 import { backupHref, hrefFor, newBackupHref, restoreFromHref } from '../shell/nav';
 import { LinkAction, Mono, RLink } from '../ui/kit';
 import { StateLabel } from '../ui/Mark';
-import { EXCLUDE_LABEL, excludedNote, excludeWhere, mayNotHold } from '../ui/reasons';
+import { EXCLUDE_LABEL, excludedNote, excludeWhere, labelDatingNote, mayNotHold } from '../ui/reasons';
 import { useTokens } from '../ui/useTokens';
 import { protectionOf, sectionBackUpNote, sectionBackUpReason, sectionNames } from './protection';
 
@@ -65,10 +68,36 @@ function BackupsSection({ obj }: { obj: Obj }) {
   const nsList = items((K8s.ResourceClasses as any).Namespace.useList({ fieldSelector: `metadata.name=${nsName || '-'}`, refetchInterval: 120_000 }));
   if (!backups || !schedules) return null;
   const nsObj = nsName ? nsList?.find(n => n.metadata.name === nsName) ?? null : null;
-  const data = { obj, backups, schedules, locations, nsObj };
+  const data: SectionData = { obj, backups, schedules, locations, nsObj, dating: null, version: undefined };
+  // Its namespace labelled now: how its backups are judged depends on the server's version.
+  const space = obj.kind === 'Namespace' ? obj : nsObj;
+  if (space?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true') return <Dated space={space} data={data} />;
+  return <WithTransfers data={data} />;
+}
+
+/**
+ * A namespace labelled now (the object, or a PVC's or VM's namespace): the Velero server's version
+ * (its Deployment's image tag, as Cellar's Server screen reads it) and, when that server may not
+ * record the label in its backups (older than 1.10.0, or unknown), the label's time.
+ */
+function Dated({ space, data }: { space: Obj; data: SectionData }) {
+  const res = (K8s.ResourceClasses as any).Deployment.useList({ labelSelector: 'component=velero', refetchInterval: 300_000 });
+  const deployments = items(res);
+  // The list answered, or failed (a role that cannot list Deployments: the version stays unknown).
+  const settled = deployments !== null || !!(res?.error ?? res?.[1]);
+  const servers = (deployments ?? []).filter(isVeleroServer);
+  const veleroNs = data.backups[0]?.metadata.namespace;
+  const version = serverInfo(servers.find(d => d.metadata.namespace === veleroNs) ?? servers[0] ?? null).version;
+  const datingOf = useLabelDating(settled ? [space] : [], version);
+  // Nothing is said about its recovery points until Cellar knows how to judge them.
+  if (!settled) return null;
+  return <WithTransfers data={{ ...data, dating: datingOf(space.metadata.name), version }} />;
+}
+
+function WithTransfers({ data }: { data: SectionData }) {
   // A backup made for the VM holds its disks when it saved volumes: the VM list reads that from the
   // transfer lists, so this section reads them too, for the VM's own newest backups only.
-  const made = obj.kind === 'VirtualMachine' ? vmMadeBackups(obj, backups).slice(0, MAX_LISTED) : [];
+  const made = data.obj.kind === 'VirtualMachine' ? vmMadeBackups(data.obj, data.backups).slice(0, MAX_LISTED) : [];
   if (made.length) return <VmTransfers key={made.map(b => b.metadata.name).join(',')} names={made.map(b => b.metadata.name)} data={data} />;
   return <SectionBody {...data} sourcesOf={() => NO_LISTS} />;
 }
@@ -93,11 +122,15 @@ interface SectionData {
   schedules: Schedule[];
   locations: Obj[] | null;
   nsObj: Obj | null;
+  /** Its namespace labelled now: how its backups are judged (Dated). */
+  dating: LabelDating | null;
+  /** The Velero server's version, when read (Dated). */
+  version: string | undefined;
 }
 
-function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: SectionData & { sourcesOf: (b: Backup) => VolumeSources }) {
+function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf, dating, version }: SectionData & { sourcesOf: (b: Backup) => VolumeSources }) {
   const t = useTokens();
-  const p = protectionOf(obj, backups, schedules, nsObj, sourcesOf);
+  const p = protectionOf(obj, backups, schedules, nsObj, sourcesOf, dating);
   const loc = p.last ? locations?.find(l => l.metadata.name === p.last?.spec?.storageLocation && l.metadata.namespace === p.last?.metadata.namespace) : undefined;
   const place = loc ? locationPlace(loc, { services: [], ingresses: [], nodes: [] }, loc.metadata.namespace ?? '') : null;
   const onlySnap = p.last && p.last.spec?.snapshotMoveData === false && p.last.spec?.snapshotVolumes !== false && !p.last.spec?.defaultVolumesToFsBackup;
@@ -112,6 +145,7 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
         {p.excluded ? (
           <StateLabel tone="warn" wrap>
             Velero leaves {what} out of every new backup: <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(p.excluded, thing, p.ns)}. {excludedNote(p.excluded, thing)}
+            {p.dated && ` ${labelDatingNote(p.dated, version, at => dateTime(at, now))}`}
           </StateLabel>
         ) : (
           <Box>

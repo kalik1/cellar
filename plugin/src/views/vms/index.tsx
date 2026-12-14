@@ -17,12 +17,13 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import React from 'react';
 import { useNow, usePlaces, useVolumeWorld } from '../../api/derived';
+import { useLabelDating } from '../../api/labelDating';
 import { readItems, useListState, usePods, useVelero } from '../../api/velero';
-import { relative } from '../../model/format';
+import { dateTime, relative } from '../../model/format';
 import { backupPhase } from '../../model/phase';
 import { FUTURE_MS, RackWindow, WINDOW_MS } from '../../model/rack';
 import { backupTime } from '../../model/runs';
-import { Backup, Obj } from '../../model/types';
+import { Backup, LABELS, Obj } from '../../model/types';
 import { FREEZE_WORDS, kubevirtPluginLoaded, vmHeldForSure, vmRackRows, VmRow, vmRows, vmsRecent } from '../../model/vms';
 import { planVolume } from '../../model/volumes';
 import { backupHref, headlampUrl, hrefFor, scheduleHref, useNav, ViewProps } from '../../shell/nav';
@@ -31,7 +32,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
-import { backUpVmReason, EXCLUDE_LABEL, excludedNote, excludeWhere, mayNotHold, RESTORE_REASON } from '../../ui/reasons';
+import { backUpVmReason, EXCLUDE_LABEL, excludedNote, excludeWhere, labelDatingNote, mayNotHold, RESTORE_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from '../overview/useWindow';
 import { backUpVm, restoreVm } from './actions';
@@ -51,6 +52,13 @@ export function useVmRows(): { rows: VmRow[]; loaded: boolean } {
   const vmiItems = readItems(vmis);
   const ups = readItems(v.dataUploads);
   const pvbs = readItems(v.podVolumeBackups);
+  // Namespaces of VMs labelled now: with a Velero older than 1.10.0, or of a version Cellar cannot read, dated by the label.
+  const labelled = React.useMemo(
+    () => v.namespaces.items.filter(n => n.metadata.labels?.[LABELS.excludeFromBackup] === 'true' && v.vms.items.some(vm => vm.metadata.namespace === n.metadata.name)),
+    [v.namespaces.items, v.vms.items]
+  );
+  // Read only once the Deployment list (the server's version) answered: no GET while it may still say 1.10.0 or newer.
+  const datingOf = useLabelDating(v.deployments.loaded ? labelled : [], v.server.version);
   const rows = React.useMemo(
     () =>
       vmRows({
@@ -60,8 +68,9 @@ export function useVmRows(): { rows: VmRow[]; loaded: boolean } {
         schedules: v.schedules.items,
         namespaces: v.namespaces.items,
         sourcesOf: () => ({ dataUploads: ups, podVolumeBackups: pvbs }),
+        datingOf,
       }),
-    [v.vms.items, vmiItems, v.backups.items, v.schedules.items, v.namespaces.items, ups, pvbs]
+    [v.vms.items, vmiItems, v.backups.items, v.schedules.items, v.namespaces.items, ups, pvbs, datingOf]
   );
   return { rows, loaded: v.vms.loaded };
 }
@@ -241,6 +250,7 @@ function VmTable({ rows, now }: { rows: VmRow[]; now: number }) {
         r.excluded ? (
           <StateLabel tone="warn" wrap>
             Left out of new backups: {EXCLUDE_LABEL} {excludeWhere(r.excluded, 'VM', r.vm.metadata.namespace ?? '')}
+            {r.dated ? (r.dated.since === null ? '; no backup counted (the label cannot be dated)' : `; backups counted up to about ${dateTime(r.dated.since, now)}`) : ''}
           </StateLabel>
         ) : r.schedules.length ? (
           <Box sx={{ whiteSpace: 'normal' }}>
@@ -382,6 +392,7 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
       {r.excluded && (
         <Notice tone="warn" title="Velero leaves this VM out of every new backup">
           <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(r.excluded, 'VM', ns)}. {excludedNote(r.excluded, 'VM')}
+          {r.dated && ` ${labelDatingNote(r.dated, v.server.version, at => dateTime(at, now))}`}
         </Notice>
       )}
       {!plugin && (

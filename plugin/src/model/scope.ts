@@ -69,6 +69,64 @@ export function excludedBy(obj: Obj, nsObj?: Obj | null): 'object' | 'namespace'
   return null;
 }
 
+/**
+ * Velero writes every namespace labelled velero.io/exclude-from-backup=true
+ * into a new backup's spec.excludedNamespaces since 1.10.0 (PR #5178,
+ * pkg/controller/backup_controller.go; not in 1.9.x). From that version a
+ * backup's own spec says whether it left a labelled namespace out.
+ */
+export const LABELLED_NAMESPACES_RECORDED_SINCE: [number, number, number] = [1, 10, 0];
+
+/**
+ * Whether the Velero server records labelled namespaces in its backups'
+ * specs: true from 1.10.0, false before, null when its version is unknown
+ * (no tag read, or a tag that is no version: "latest", a digest). Only the
+ * X.Y.Z core counts (1.10.0-rc.1 records them too).
+ */
+export function recordsLabelledNamespaces(version: string | undefined | null): boolean | null {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version ?? '');
+  if (!m) return null;
+  const got = m.slice(1, 4).map(Number);
+  for (let i = 0; i < 3; i++) if (got[i] !== LABELLED_NAMESPACES_RECORDED_SINCE[i]) return got[i] > LABELLED_NAMESPACES_RECORDED_SINCE[i];
+  return true;
+}
+
+/**
+ * When velero.io/exclude-from-backup was set on an object, from its
+ * managedFields: the newest time of an entry that owns the label. Only
+ * approximate: an entry's time moves whenever its manager changes any of
+ * its fields, so the label may have been set earlier. Null without such an
+ * entry, or without managedFields (Headlamp's lists drop them: read the
+ * object itself).
+ */
+export function excludeLabelSince(obj?: Obj | null): number | null {
+  let since: number | null = null;
+  for (const e of obj?.metadata?.managedFields ?? []) {
+    const owns = (e as any)?.fieldsV1?.['f:metadata']?.['f:labels']?.[`f:${LABELS.excludeFromBackup}`] !== undefined;
+    const t = Date.parse((e as any)?.time ?? '');
+    if (owns && !Number.isNaN(t) && (since === null || t > since)) since = t;
+  }
+  return since;
+}
+
+/**
+ * How the backups of a namespace labelled now are judged. `recorded`
+ * (recordsLabelledNamespaces): by each backup's own spec. Else (an older
+ * or unknown Velero) conservatively: only a backup made before `since`
+ * (excludeLabelSince, approximate) counts as holding it, and none when
+ * that time is unknown.
+ */
+export interface LabelDating {
+  recorded: boolean | null;
+  since: number | null;
+}
+
+/** Whether backup `b` may count for a namespace labelled now (see LabelDating); without a dating, by its spec alone. */
+export function countsDespiteLabel(b: Backup, dating?: LabelDating | null): boolean {
+  if (!dating || dating.recorded === true) return true;
+  return dating.since !== null && backupTime(b) < dating.since;
+}
+
 /** A backup made before the object (a namespace, a VM, a claim) existed cannot hold it, whatever its filters say. */
 export function madeBefore(b: Backup, obj?: Obj | null): boolean {
   const born = Date.parse(obj?.metadata?.creationTimestamp ?? '');

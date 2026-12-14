@@ -179,6 +179,26 @@ describe('virtual machines', () => {
     expect(rack).toMatchObject({ tone: 'warn', detail: 'vms, left out of new backups' });
   });
 
+  it('a VM in a namespace labelled now, with a Velero older than 1.10.0 or of an unknown version: only backups made before the label\'s time count', () => {
+    const EX = { 'velero.io/exclude-from-backup': 'true' };
+    // Made after the label by a server that did not record it in the spec.
+    const backups = [backup('vms-1', { at: '2026-12-13T02:00:00Z', ns: ['vms'] }), backup('vms-3', { at: '2026-12-14T09:00:00Z', ns: ['vms'] })];
+    const input = { vmis: [], schedules: [], backups, vms: [vm('db')], namespaces: [ns('vms', EX)] };
+    const since = T('2026-12-14T08:00:00Z');
+    const recorded = vmRows({ ...input, datingOf: () => ({ recorded: true, since: null }) })[0];
+    expect(recorded.last?.metadata.name).toBe('vms-3');
+    expect(recorded.dated).toBeNull();
+    for (const r of [false, null]) {
+      const row = vmRows({ ...input, datingOf: () => ({ recorded: r, since }) })[0];
+      expect(row.backups.map(b => b.backup.metadata.name)).toEqual(['vms-1']);
+      expect(row.last?.metadata.name).toBe('vms-1');
+      expect(row.dated).toEqual({ recorded: r, since });
+    }
+    expect(vmRows({ ...input, datingOf: () => ({ recorded: null, since: null }) })[0].last).toBeUndefined();
+    // Not labelled now: no dating.
+    expect(vmRows({ ...input, namespaces: [ns('vms')], datingOf: () => ({ recorded: null, since: null }) })[0]).toMatchObject({ dated: null });
+  });
+
   describe('a VM labelled itself: its backups stay listed, none is presented as protecting it or as recent', () => {
     const labelled = { ...vm('db'), metadata: { ...vm('db').metadata, labels: { 'velero.io/exclude-from-backup': 'true' } } };
     // Made an hour ago, while the label was set (nothing in it says so), and one made the day before.

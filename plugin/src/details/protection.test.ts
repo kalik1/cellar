@@ -115,6 +115,43 @@ describe('protectionOf (details sections)', () => {
     expect(inNs.unsure).toBe(false);
   });
 
+  describe('a namespace labelled now, by the server\'s version (Velero writes it into backups since 1.10.0)', () => {
+    const EX = { 'velero.io/exclude-from-backup': 'true' };
+    const pvc = obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'shop' } });
+    // A backup made after the label by a server that did not record it: nothing in its spec leaves shop out.
+    const unrecorded = backup('shop-5', { at: '2026-12-14T09:00:00Z', ns: ['shop'] });
+    const since = Date.parse('2026-12-14T08:00:00Z');
+
+    it('known and recording (1.19.0): the backups\' specs decide, as before, and no dating is said', () => {
+      const p = protectionOf(pvc, [unrecorded, ...backups], schedules, ns('shop', EX), undefined, { recorded: true, since: null });
+      expect(p.last?.metadata.name).toBe('shop-5');
+      expect(p.dated).toBeNull();
+      expect(protectionOf(pvc, [unrecorded, ...backups], schedules, ns('shop', EX)).last?.metadata.name).toBe('shop-5');
+    });
+
+    it('older (1.9.x) or unknown: only backups made before the label\'s time count, and the dating is said', () => {
+      for (const recorded of [false, null]) {
+        const p = protectionOf(pvc, [unrecorded, ...backups], schedules, ns('shop', EX), undefined, { recorded, since });
+        expect(p.last?.metadata.name).toBe('shop-1');
+        expect(p.dated).toEqual({ recorded, since });
+        // The labelled namespace's own section: the same.
+        expect(protectionOf(ns('shop', EX), [unrecorded, ...backups], schedules, null, undefined, { recorded, since }).last?.metadata.name).toBe('shop-1');
+      }
+    });
+
+    it('older or unknown, and no time for the label: no backup counts', () => {
+      const p = protectionOf(pvc, [unrecorded, ...backups], schedules, ns('shop', EX), undefined, { recorded: null, since: null });
+      expect(p.last).toBeUndefined();
+      expect(p.dated).toEqual({ recorded: null, since: null });
+    });
+
+    it('a namespace not labelled now: the dating changes nothing', () => {
+      const p = protectionOf(pvc, [unrecorded, ...backups], schedules, ns('shop'), undefined, { recorded: null, since: null });
+      expect(p.last?.metadata.name).toBe('shop-5');
+      expect(p.dated).toBeNull();
+    });
+  });
+
   it('labelled itself, a VM or a PVC is unsure (its last recovery point carries the caveat); a labelled namespace, or one inside it, is not', () => {
     const EX = { 'velero.io/exclude-from-backup': 'true' };
     const pvc = (labels?: Record<string, string>) => obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'shop', labels } });

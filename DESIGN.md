@@ -235,7 +235,8 @@ plugin/
                           (useVelero, FEEDS), fresh (writes shown at once, lists read again),
                           derived (places, rack, durability, volume world), apply (dry run, JSON
                           patch, blind Secrets), tasks (runTask, until), artifacts (download or
-                          CLI), managedFields, lookup
+                          CLI), managedFields, labelDating (a namespace's exclude label dated,
+                          for a Velero older than 1.10.0 or of an unknown version), lookup
   src/model/              pure logic with tests (see §10): cron, runs, rack, attention,
                           durability, volumes, scope, backupSpec, restoreSpec, restoreFiles,
                           locationSpec, policies, volumePlan, matrix, transfers, nodeAgentConfig,
@@ -327,8 +328,13 @@ plugin/
   section's Back up now (its namespace) when the namespace is left out
   (also for a PVC labelled itself in it). A PVC labelled itself in a
   namespace that is not keeps Back up now (Velero backs its namespace up
-  without that PVC), with a warning. Velero writes a labelled namespace into each new backup's
-  `spec.excludedNamespaces`, so those backups are not counted; a label on a
+  without that PVC), with a warning. Velero (1.10.0 and newer) writes a
+  labelled namespace into each new backup's `spec.excludedNamespaces`, so
+  those backups are not counted. With an older server, or one whose
+  version Cellar cannot read (the image tag), a namespace labelled now is
+  dated instead: only backups made before the label's time, read from the
+  namespace's managedFields (a GET: lists drop them) and said to be
+  approximate, are counted, and none when no entry owns the label. A label on a
   VM or a PVC leaves no trace in a backup, so one made while it is set is
   still listed: the screens say so, and to restore from a backup made
   before the label was set (Cellar does not date the label). Such a VM or

@@ -7,8 +7,8 @@
 import { VolumeSources } from '../model/durability';
 import { isRestorable } from '../model/phase';
 import { backupTime } from '../model/runs';
-import { coverage, excludedBy, madeBefore } from '../model/scope';
-import { Backup, Obj, Schedule } from '../model/types';
+import { countsDespiteLabel, coverage, excludedBy, LabelDating, madeBefore } from '../model/scope';
+import { Backup, LABELS, Obj, Schedule } from '../model/types';
 import { NO_LISTS, vmCoverage, vmDisksHeld } from '../model/vms';
 import { EXCLUDE_LABEL, excludedReason } from '../ui/reasons';
 
@@ -23,13 +23,18 @@ import { EXCLUDE_LABEL, excludedReason } from '../ui/reasons';
  * the namespace was labelled is not counted; a label on the object itself
  * leaves no trace in a backup. `sourcesOf`: the transfer lists for a
  * backup's volumes, as the VM list has them (NO_LISTS when not read).
+ * `dating`: for a namespace labelled now, whether the server records the
+ * label in its backups (Velero 1.10.0 and newer) and when the label was
+ * set; with an older or unknown server only backups made before that time
+ * count (none when it is unknown). Without it, the backups' specs decide.
  */
 export function protectionOf(
   obj: Obj,
   backups: Backup[],
   schedules: Schedule[],
   nsObj?: Obj | null,
-  sourcesOf: (b: Backup) => VolumeSources = () => NO_LISTS
+  sourcesOf: (b: Backup) => VolumeSources = () => NO_LISTS,
+  dating?: LabelDating | null
 ): {
   schedules: { s: Schedule; part: boolean; paused: boolean }[];
   last?: Backup;
@@ -37,10 +42,15 @@ export function protectionOf(
   excluded: 'object' | 'namespace' | null;
   /** A VM or a PVC labelled itself: no backup records whether it holds it, so `last` is shown with that caveat, never as protecting it. */
   unsure: boolean;
+  /** The namespace is labelled now and the server may not record it in its backups: the dating used (say it is approximate). */
+  dated: LabelDating | null;
 } {
   const ns = obj.kind === 'Namespace' ? obj.metadata.name : obj.metadata.namespace ?? '';
   const space = obj.kind === 'Namespace' ? obj : nsObj ?? null;
   const excluded = excludedBy(obj, space);
+  // Its namespace labelled now, and a server that may not write that into its backups: dated conservatively.
+  const nsLabelled = space?.metadata?.labels?.[LABELS.excludeFromBackup] === 'true';
+  const dated = nsLabelled && dating && dating.recorded !== true ? dating : null;
   const covers = (spec: Backup['spec'], labels?: Record<string, string>, b?: Backup): 'all' | 'part' | null => {
     if (obj.kind === 'VirtualMachine') {
       // A backup by its own spec (Velero writes a labelled namespace into its excludedNamespaces); a schedule by the label as it is now.
@@ -58,9 +68,9 @@ export function protectionOf(
     .filter(x => x.c)
     .map(x => ({ s: x.s, part: x.c === 'part', paused: !!x.s.spec?.paused }));
   const last = backups
-    .filter(b => isRestorable(b) && !madeBefore(b, obj) && covers(b.spec, b.metadata.labels, b) === 'all')
+    .filter(b => isRestorable(b) && !madeBefore(b, obj) && countsDespiteLabel(b, dated) && covers(b.spec, b.metadata.labels, b) === 'all')
     .sort((a, b) => backupTime(b) - backupTime(a))[0];
-  return { schedules: scheds, last, ns, excluded, unsure: excluded === 'object' && obj.kind !== 'Namespace' };
+  return { schedules: scheds, last, ns, excluded, unsure: excluded === 'object' && obj.kind !== 'Namespace', dated };
 }
 
 /** How the section names the object: in its sentences ("this volume"), and in the reasons and excludeWhere ("on the PVC"). */
