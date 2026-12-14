@@ -19,6 +19,7 @@ import { Action, Empty, Mono, Notice, Panel } from '../../ui/kit';
 import { Chip, StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { Footnote } from '../server/cm';
+import { noteWrite, useFresh } from '../server/fresh';
 
 export const MARK_ROLE = 'Your role cannot label snapshot classes (cellar-admin-cluster)';
 
@@ -44,14 +45,17 @@ export function markClass(vsc: Obj, on: boolean, all: Obj[], refresh: () => void
       'Backups already made keep the snapshots they took. The class and the snapshots themselves do not change.',
     ],
     note: 'Velero reads the label at the next backup.',
-    onDone: refresh,
+    onDone: result => {
+      if (result) noteWrite('VolumeSnapshotClass', undefined, name, result);
+      refresh();
+    },
   });
 }
 
 export function SnapshotClasses() {
   const t = useTokens();
   const v = useVelero();
-  const classes = v.snapshotClasses.items;
+  const classes = useFresh('VolumeSnapshotClass', v.snapshotClasses) ?? [];
   const drivers = [...new Set(classes.map(c => c.driver as string))].sort();
   const reason = v.permissions.markSnapshotClasses === false ? MARK_ROLE : null;
   if (v.capabilities.snapshots === false)
@@ -126,7 +130,7 @@ function DriverBlock({ driver, classes, reason }: { driver: string; classes: Obj
       {dc.marked.length > 1 && (
         <Box sx={{ px: 2, pb: 1 }}>
           <Notice tone="warn" title={`${dc.marked.length} classes of ${driver} are marked for Velero`}>
-            Velero takes the first by name, {dc.marked[0]}. Unmark {dc.marked.slice(1).join(' and ')} so the choice does not depend on names.
+            Velero takes the first by name, {dc.marked[0]}. Keep one marked: unmark the others, so the choice does not depend on names.
           </Notice>
         </Box>
       )}

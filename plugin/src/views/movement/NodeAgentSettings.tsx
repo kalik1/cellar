@@ -20,7 +20,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import React from 'react';
-import { readItems, useVelero } from '../../api/velero';
+import { useVelero } from '../../api/velero';
 import { nameProblem } from '../../model/names';
 import {
   BackupPVC,
@@ -42,6 +42,7 @@ import { DetailsSwitch, Field, FormSection, KeyValueInput, ListInput, NumberInpu
 import { Action, IconAction, LinkAction, Mono, Notice, Page, Panel } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
 import { ADMIN, asConfigMap, Checks, Footnote, newConfigMap, RawText, useConfigMapRights, writeConfigMap } from '../server/cm';
+import { noteWrite, useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 
 export const RESTART_ROLE = 'Your role cannot restart the node agents (cellar-admin)';
@@ -67,7 +68,10 @@ export function restartNodeAgents(ds: Obj, refresh: () => void, now = new Date()
       'Copies in progress keep running in their data mover pods; the restarted node agent picks them up again, and one it cannot resume is canceled. Restart when nothing moves, to be safe.',
     ],
     note: 'Only this annotation changes; Velero’s installer owns the rest of the DaemonSet.',
-    onDone: refresh,
+    onDone: result => {
+      if (result) noteWrite('DaemonSet', ds.metadata.namespace, ds.metadata.name, result);
+      refresh();
+    },
   });
 }
 
@@ -78,7 +82,7 @@ export function NodeAgentSettings() {
   const v = useVelero();
   const nav = useNav();
   const flagName = v.nodeAgents.configMap;
-  const cms = readItems(v.configMaps);
+  const cms = useFresh('ConfigMap', v.configMaps);
   const rights = useConfigMapRights();
   const [target, setTarget] = React.useState<string>(nav.query.get('configmap') ?? flagName ?? '');
   const [newName, setNewName] = React.useState('');
@@ -115,7 +119,7 @@ export function NodeAgentSettings() {
   const set = (patch: Partial<NodeAgentConfig>) => setText(nodeAgentJson({ ...c, ...patch }));
   const dirty = !live || (live.data ?? {})[key] !== text || twoKeys;
   const badName = creating && name ? nameProblem(name) ?? (cms?.some(x => x.metadata.name === name) ? 'A ConfigMap with this name exists.' : null) : null;
-  const ds = v.daemonSets.items.find(d => d.metadata.name === 'node-agent') ?? null;
+  const ds = (useFresh('DaemonSet', v.daemonSets) ?? []).find(d => d.metadata.name === 'node-agent') ?? null;
   const read = name && name === flagName;
 
   const save = () =>

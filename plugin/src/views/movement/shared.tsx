@@ -6,11 +6,12 @@
 
 import React from 'react';
 import { useNow } from '../../api/derived';
-import { readItems, useVelero } from '../../api/velero';
+import { useVelero } from '../../api/velero';
 import { concurrencyFor, NodeAgentConfig, parseNodeAgentConfig, prepareQueueOf } from '../../model/nodeAgentConfig';
 import { allTransfers, cancelConsequences, NodeLane, nodeLanes, Transfer, TRANSFER_WORDS, withCancel } from '../../model/transfers';
 import { Obj } from '../../model/types';
 import { previewChange } from '../../ui/ChangeDialog';
+import { noteWrite, useFresh } from '../server/fresh';
 
 export const CANCEL_ROLE = 'Your role cannot cancel transfers (cellar-admin)';
 
@@ -30,11 +31,16 @@ export function useMovement(): Movement {
   const v = useVelero();
   const now = useNow(5_000);
   const cmName = v.nodeAgents.configMap;
-  const cm = cmName ? readItems(v.configMaps)?.find(c => c.metadata.name === cmName) : undefined;
+  const cms = useFresh('ConfigMap', v.configMaps);
+  const ups = useFresh('DataUpload', v.dataUploads) ?? [];
+  const downs = useFresh('DataDownload', v.dataDownloads) ?? [];
+  const pvbs = useFresh('PodVolumeBackup', v.podVolumeBackups) ?? [];
+  const pvrs = useFresh('PodVolumeRestore', v.podVolumeRestores) ?? [];
+  const cm = cmName ? cms?.find(c => c.metadata.name === cmName) : undefined;
   const config = React.useMemo(() => (cm ? parseNodeAgentConfig(cm).value : null), [cm]);
   const transfers = React.useMemo(
-    () => allTransfers({ dataUploads: v.dataUploads.items, dataDownloads: v.dataDownloads.items, podVolumeBackups: v.podVolumeBackups.items, podVolumeRestores: v.podVolumeRestores.items }),
-    [v.dataUploads.items, v.dataDownloads.items, v.podVolumeBackups.items, v.podVolumeRestores.items]
+    () => allTransfers({ dataUploads: ups, dataDownloads: downs, podVolumeBackups: pvbs, podVolumeRestores: pvrs }),
+    [ups, downs, pvbs, pvrs]
   );
   const lanes = React.useMemo(
     () => nodeLanes(v.nodes.items.filter(n => !isControlPlaneOnly(n, v.nodeAgentPods.items)), v.nodeAgentPods.items, transfers, now, n => concurrencyFor(config, n.metadata.labels ?? {})),
@@ -77,6 +83,9 @@ export function cancelTransfer(x: Transfer, ns: string, refresh: () => void): Pr
     consequences: cancelConsequences(x),
     note: 'The node agent that runs it stops it and marks it Canceled.',
     until: { type: 'phase', kind: x.kind, namespace: ns, name: x.name, done: ['Canceled'], warn: ['Completed'], failed: ['Failed'] },
-    onDone: refresh,
+    onDone: result => {
+      if (result) noteWrite(x.kind, ns, x.name, result);
+      refresh();
+    },
   });
 }

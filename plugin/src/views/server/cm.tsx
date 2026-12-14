@@ -17,6 +17,7 @@ import { previewChange } from '../../ui/ChangeDialog';
 import { Notice } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
+import { noteWrite } from './fresh';
 
 export const ADMIN = 'Your role cannot change the ConfigMaps Velero reads (cellar-admin)';
 
@@ -63,7 +64,8 @@ export function writeConfigMap(o: {
     consequences: o.consequences,
     warning: o.warning,
     action: o.action ?? (o.before ? 'Save' : 'Create'),
-    onDone: () => {
+    onDone: result => {
+      if (result) noteWrite('ConfigMap', o.after.metadata.namespace, o.after.metadata.name, result);
       o.refresh();
       o.onDone?.();
     },
@@ -81,6 +83,7 @@ export function deleteConfigMap(o: { cm: Obj; what: string; consequences: React.
     danger: true,
     action: 'Delete',
     onDone: () => {
+      noteWrite('ConfigMap', o.cm.metadata.namespace, o.cm.metadata.name, null);
       o.refresh();
       o.onDone?.();
     },

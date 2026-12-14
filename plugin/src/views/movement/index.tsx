@@ -11,12 +11,13 @@
 
 import Box from '@mui/material/Box';
 import React from 'react';
-import { readItems, useVelero } from '../../api/velero';
+import { useVelero } from '../../api/velero';
 import { parseNodeAgentConfig, selectorWords } from '../../model/nodeAgentConfig';
 import { hrefFor, ViewProps } from '../../shell/nav';
 import { KV, LinkAction, Mono, Page, Panel } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
+import { useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 import { NodeAgentSettings } from './NodeAgentSettings';
 import { NodeStrip } from './NodeStrip';
@@ -41,7 +42,8 @@ function SettingsSummary() {
   const t = useTokens();
   const v = useVelero();
   const name = v.nodeAgents.configMap;
-  const cm = name ? readItems(v.configMaps)?.find(c => c.metadata.name === name) : undefined;
+  const cms = useFresh('ConfigMap', v.configMaps);
+  const cm = name ? cms?.find(c => c.metadata.name === name) : undefined;
   const p = cm ? parseNodeAgentConfig(cm) : null;
   const c = p?.value ?? null;
   const flags = v.nodeAgents.flags;

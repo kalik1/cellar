@@ -5,9 +5,10 @@
  */
 
 import React from 'react';
-import { readItems, useVelero } from '../../api/velero';
+import { useVelero } from '../../api/velero';
 import { parsePolicies, PolicySource } from '../../model/policies';
 import { BackupSpec, Obj } from '../../model/types';
+import { useFresh } from '../server/fresh';
 
 export interface Sources {
   global: PolicySource | null;
@@ -21,7 +22,7 @@ export interface Sources {
 
 export function usePolicySources(): Sources {
   const v = useVelero();
-  const cms = readItems(v.configMaps);
+  const cms = useFresh('ConfigMap', v.configMaps);
   const globalName = v.server.configMaps.globalVolumePolicies;
   return React.useMemo(() => {
     const byName = (n: string) => cms?.find(c => c.metadata.name === n) ?? null;

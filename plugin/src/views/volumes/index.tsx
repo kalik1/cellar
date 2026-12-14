@@ -18,6 +18,7 @@ import { buildMatrix } from '../../model/matrix';
 import { ViewProps } from '../../shell/nav';
 import { Mono, Page, Panel } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
+import { useFresh } from '../server/fresh';
 import { MatrixBand } from './MatrixBand';
 import { Policies } from './Policies';
 import { PolicyEditor } from './PolicyEditor';
@@ -32,11 +33,12 @@ export default function VolumesView({ a, b }: ViewProps) {
 function VolumesHome() {
   const t = useTokens();
   const v = useVelero();
+  const vscs = useFresh('VolumeSnapshotClass', v.snapshotClasses) ?? [];
   const rows = React.useMemo(
     () =>
       buildMatrix({
         storageClasses: v.storageClasses.items,
-        snapshotClasses: v.snapshotClasses.items,
+        snapshotClasses: vscs,
         csiDrivers: v.csiDrivers.items,
         pvs: v.pvs.items,
         pvcs: v.pvcs.items,
@@ -44,7 +46,7 @@ function VolumesHome() {
         csiFeature: v.server.csiEnabled,
         nodeAgents: v.nodeAgents.present && v.nodeAgents.ready > 0,
       }),
-    [v.storageClasses.items, v.snapshotClasses.items, v.csiDrivers.items, v.pvs.items, v.pvcs.items, v.capabilities.snapshots, v.server.csiEnabled, v.nodeAgents]
+    [v.storageClasses.items, vscs, v.csiDrivers.items, v.pvs.items, v.pvcs.items, v.capabilities.snapshots, v.server.csiEnabled, v.nodeAgents]
   );
   const loading = !v.storageClasses.loaded || !v.csiDrivers.loaded || (v.capabilities.snapshots !== false && !v.snapshotClasses.loaded);
   const noted = rows.filter(r => r.notes.length);
@@ -55,8 +57,8 @@ function VolumesHome() {
           rows={rows}
           markReason={v.permissions.markSnapshotClasses === false ? MARK_ROLE : null}
           onMark={(driver, name) => {
-            const vsc = v.snapshotClasses.items.find(c => c.metadata.name === name && c.driver === driver);
-            if (vsc) markClass(vsc, true, v.snapshotClasses.items, v.refresh);
+            const vsc = vscs.find(c => c.metadata.name === name && c.driver === driver);
+            if (vsc) markClass(vsc, true, vscs, v.refresh);
           }}
         />
       )}

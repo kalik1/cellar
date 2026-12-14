@@ -68,7 +68,7 @@ export function TransferTable({ m }: { m: Movement }) {
         return (
           <Box sx={{ whiteSpace: 'normal', minWidth: 160 }}>
             <StateLabel tone={x.cancel && !x.final ? 'idle' : p.tone}>{x.cancel && !x.final ? 'Canceling' : p.word}</StateLabel>
-            {why && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: 360 }}>{why}</Box>}
+            {why && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: 360 }}>{why.split('. ')[0].replace(/\.?$/, '.')}</Box>}
             {x.phase === 'Failed' && x.message && <Box sx={{ fontSize: t.type.small, color: 'error.main', maxWidth: 360, overflowWrap: 'anywhere' }}>{x.message.slice(0, 240)}</Box>}
           </Box>
         );
@@ -82,6 +82,7 @@ export function TransferTable({ m }: { m: Movement }) {
       sort: x => x.bytesDone ?? 0,
       cell: x => {
         const pct = x.phase === 'Completed' ? 100 : percent(x.bytesDone, x.totalBytes);
+        if (x.final && pct === null) return <Box component="span" sx={{ color: t.muted }}>nothing copied</Box>;
         return (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Progress pct={pct} width={70} tone={x.phase === 'Completed' ? 'ok' : x.phase === 'Failed' ? 'err' : x.final ? 'idle' : 'move'} label="Copied" />

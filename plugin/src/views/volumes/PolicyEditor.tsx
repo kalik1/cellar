@@ -48,6 +48,7 @@ import { Action, IconAction, LinkAction, Mono, Notice, Page, Panel } from '../..
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { ADMIN, asConfigMap, Checks, deleteConfigMap, RawText, useConfigMapRights, useNamedConfigMaps, writeConfigMap } from '../server/cm';
+import { useFresh } from '../server/fresh';
 import { FlagNote } from '../server/owner';
 import { usePolicyConfigMaps } from './Policies';
 import { usePolicySources } from './policySources';
@@ -75,7 +76,7 @@ export function PolicyEditor({ name: routeName }: { name: string }) {
   const v = useVelero();
   const nav = useNav();
   const isNew = routeName === 'new';
-  const cms = readItems(v.configMaps);
+  const cms = useFresh('ConfigMap', v.configMaps);
   const live = isNew ? null : cms?.find(c => c.metadata.name === routeName) ?? null;
   const globalName = v.server.configMaps.globalVolumePolicies;
   const isGlobal = !isNew && routeName === globalName;
