@@ -6,7 +6,10 @@
  *
  * Objects are checked with one list per kind and target namespace (the
  * kinds from API discovery), at most 40 lists; what could not be listed
- * is said, never assumed absent.
+ * is said, never assumed absent. Cluster-wide objects (CRDs, cluster roles,
+ * storage classes) are checked too, one list per kind: namespace mapping
+ * does not rename them, so they are the originals' own. Not Namespaces
+ * (mapped) nor PersistentVolumes (Velero handles each volume by itself).
  */
 
 import { kget } from '../../api/client';
@@ -16,7 +19,7 @@ import { Obj } from '../../model/types';
 export interface ObjectConflict {
   gvk: string;
   kind: string;
-  /** The target namespace. */
+  /** The target namespace; '' for a cluster-wide object. */
   namespace: string;
   names: string[];
 }
@@ -52,14 +55,26 @@ function kindsOf(gv: string): Promise<Map<string, { plural: string; namespaced: 
   return p;
 }
 
+/** Cluster-wide kinds the check leaves out: Namespaces are mapped, and Velero handles each PersistentVolume by itself (renamed, provisioned anew or skipped). */
+const CLUSTER_SKIPPED = new Set(['v1/Namespace', 'v1/PersistentVolume']);
+
 /**
  * Lists, per kind and target namespace, the backup's objects that exist.
- * `targetOf` maps a source namespace to where it is restored (null: not restored).
+ * `targetOf` maps a source namespace to where it is restored (null: not
+ * restored). `clusterScoped`: also the backup's cluster-wide objects (off
+ * when the restore leaves them out: includeClusterResources false).
  */
-export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: string) => string | null, existingNamespaces: Set<string>): Promise<ConflictReport> {
+export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: string) => string | null, existingNamespaces: Set<string>, opts: { clusterScoped?: boolean } = {}): Promise<ConflictReport> {
   const groups = new Map<string, { gvk: string; namespace: string; names: Set<string> }>();
   for (const r of rows) {
-    if (!r.namespace) continue;
+    if (!r.namespace) {
+      if (!opts.clusterScoped || CLUSTER_SKIPPED.has(r.gvk)) continue;
+      const k = `${r.gvk}|`;
+      const g = groups.get(k) ?? { gvk: r.gvk, namespace: '', names: new Set<string>() };
+      g.names.add(r.name);
+      groups.set(k, g);
+      continue;
+    }
     const target = targetOf(r.namespace);
     if (!target || !existingNamespaces.has(target)) continue;
     const k = `${r.gvk}|${target}`;
@@ -78,7 +93,9 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
         report.unknown.push(`${kind} (${gv}): not served by this cluster`);
         return;
       }
-      const path = `${gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`}/namespaces/${encodeURIComponent(g.namespace)}/${info.plural}`;
+      if (!g.namespace && info.namespaced) return;
+      const base = gv.includes('/') ? `/apis/${gv}` : `/api/${gv}`;
+      const path = g.namespace ? `${base}/namespaces/${encodeURIComponent(g.namespace)}/${info.plural}` : `${base}/${info.plural}`;
       try {
         const list = await kget<{ items?: Obj[] }>(path);
         report.checked++;
@@ -86,7 +103,7 @@ export async function findObjectConflicts(rows: ResourceRow[], targetOf: (ns: st
         if (found.length) report.conflicts.push({ gvk: g.gvk, kind, namespace: g.namespace, names: found.sort() });
       } catch (e) {
         const status = (e as { status?: number }).status;
-        report.unknown.push(`${kind} in ${g.namespace}: ${status === 403 ? 'your role cannot list them' : 'could not be listed'}`);
+        report.unknown.push(`${kind} ${g.namespace ? `in ${g.namespace}` : '(cluster-wide)'}: ${status === 403 ? 'your role cannot list them' : 'could not be listed'}`);
       }
     })
   );

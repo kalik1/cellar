@@ -106,16 +106,19 @@ export function RestoreWizard({ query }: ViewProps) {
   const [report, setReport] = React.useState<ConflictReport | null>(null);
   const [checking, setChecking] = React.useState(false);
   const targets = rows.filter(r => r.restored && r.exists);
-  const sig = JSON.stringify([targets.map(r => `${r.source}>${r.target}`), !!list.data]);
+  // Cluster-wide objects keep their names whatever the mapping: checked unless the restore leaves them out.
+  const clusterScoped = spec?.includeClusterResources !== false;
+  const mapped = Object.entries(spec?.namespaceMapping ?? {}).some(([a, b]) => b && a !== b);
+  const sig = JSON.stringify([targets.map(r => `${r.source}>${r.target}`), !!list.data, clusterScoped]);
   React.useEffect(() => {
-    if (!list.data?.json || !targets.length) {
+    if (!list.data?.json || (!targets.length && !clusterScoped)) {
       setReport(null);
       return;
     }
     let alive = true;
     setChecking(true);
     const map = new Map(rows.map(r => [r.source, r.restored ? r.target : null]));
-    findObjectConflicts(resourceRows(resourceListOf(list.data.json)), ns => map.get(ns) ?? null, new Set(clusterNs)).then(r => {
+    findObjectConflicts(resourceRows(resourceListOf(list.data.json)), ns => map.get(ns) ?? null, new Set(clusterNs), { clusterScoped }).then(r => {
       if (!alive) return;
       setReport(r);
       setChecking(false);
@@ -126,6 +129,9 @@ export function RestoreWizard({ query }: ViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig]);
   const found = (ns: string) => (report ? report.conflicts.filter(c => c.namespace === ns).reduce((n, c) => n + c.names.length, 0) : undefined);
+  const clusterFound = report ? report.conflicts.filter(c => !c.namespace) : [];
+  // Mapping renames namespaces only: "Update them" then changes the originals' cluster-wide objects.
+  const updatesOriginals = mapped && spec?.existingResourcePolicy === 'update';
   const mine = (l: { metadata: { labels?: Record<string, string> } }[]) => l.filter(o => o.metadata.labels?.[LABELS.backupName] === labelValue(b?.metadata.name ?? ''));
   const needs = storageNeeds(mine(readItems(v.dataUploads) ?? []) as any, snapshotDrivers(infos.data?.json), v.storageClasses.items);
   const missing = needs.filter(n => !n.present);
@@ -188,6 +194,7 @@ export function RestoreWizard({ query }: ViewProps) {
         s.existingResourcePolicy === 'update' ? 'Objects that exist are updated to match the backup.' : 'Objects that exist are left as they are, each with a warning.',
         s.restorePVs === false ? 'Volumes come back empty: only their definitions are restored.' : volumeLine.length ? `Volumes: ${volumeLine.join('; ')}.` : 'The backup holds no volume data.',
         ...(report?.conflicts.length ? [`${report.conflicts.reduce((n, c) => n + c.names.length, 0)} objects of the backup exist where they would go.`] : []),
+        ...(updatesOriginals ? ["Cluster-wide objects of the backup that exist (CRDs, cluster roles) are updated too: namespace mapping does not rename them, so they are the originals' own."] : []),
         ...(missing.length ? [`This cluster lacks ${missing.map(m => (m.what === 'class' ? `the storage class ${m.name}` : `a storage class of ${m.name}`)).join(', ')}: those volumes cannot be created as they were.`] : []),
       ],
       until: { type: 'phase', kind: 'Restore', namespace: v.ns, name: obj.metadata.name, done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'], missingMs: 60_000 },
@@ -214,9 +221,25 @@ export function RestoreWizard({ query }: ViewProps) {
         }
       />
 
-      {!!(report?.conflicts.length || report?.unknown.length || missing.length || needs.length) && (
+      {!!(report?.conflicts.length || report?.unknown.length || missing.length || needs.length || updatesOriginals) && (
         <Panel title="Before you restore">
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, fontSize: t.type.body }}>
+            {updatesOriginals && (
+              <Box>
+                <StateLabel tone="err" wrap>
+                  Update them to match the backup also changes cluster-wide objects: namespace mapping renames namespaces only, so the backup&apos;s CRDs, cluster roles and
+                  bindings that exist are the originals&apos; own, and Velero patches them.
+                </StateLabel>
+                <Box sx={{ color: t.muted, fontSize: t.type.small, pl: 2.25 }}>
+                  {clusterFound.length
+                    ? `Here: ${clusterFound.map(c => `${c.kind} ${c.names.slice(0, 4).join(', ')}${c.names.length > 4 ? ` and ${c.names.length - 4} more` : ''}`).join('; ')}.`
+                    : report && !report.unknown.some(u => u.includes('cluster-wide'))
+                    ? 'None of them exists now.'
+                    : 'Cellar could not check all of them.'}{' '}
+                  To leave the originals as they are, keep existing objects as they are, or restore without cluster objects.
+                </Box>
+              </Box>
+            )}
             {report && report.conflicts.length > 0 && (
               <Box>
                 <StateLabel tone="warn">
@@ -225,7 +248,14 @@ export function RestoreWizard({ query }: ViewProps) {
                 <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 3, color: t.muted, fontSize: t.type.small }}>
                   {report.conflicts.slice(0, 12).map(c => (
                     <li key={`${c.gvk}/${c.namespace}`}>
-                      {c.kind} in <Mono>{c.namespace}</Mono>: {c.names.slice(0, 6).join(', ')}
+                      {c.namespace ? (
+                        <>
+                          {c.kind} in <Mono>{c.namespace}</Mono>
+                        </>
+                      ) : (
+                        `${c.kind} (cluster-wide)`
+                      )}
+                      : {c.names.slice(0, 6).join(', ')}
                       {c.names.length > 6 ? ` and ${c.names.length - 6} more` : ''}
                     </li>
                   ))}
@@ -310,7 +340,7 @@ export function RestoreWizard({ query }: ViewProps) {
                   {
                     value: 'new',
                     title: 'In new namespaces, next to the originals',
-                    text: 'A copy to look at or to compare, the originals untouched.',
+                    text: "A copy to look at or to compare; the original namespaces are not touched. Cluster-wide objects (CRDs, cluster roles) keep their names: those that exist are left as they are, unless you choose to update them.",
                     extra: (
                       <Box sx={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 320px)', justifyContent: 'start', columnGap: 1.5, rowGap: 0.75, alignItems: 'center' }}>
                         {(choices.what.kind === 'namespaces' ? choices.what.namespaces : sources.names).map(n => (
