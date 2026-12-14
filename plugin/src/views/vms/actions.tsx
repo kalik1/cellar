@@ -123,7 +123,11 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
             options={[...KEEP_CHOICES, ...(KEEP_CHOICES.some(k => k.ms === ttl) ? [] : [{ ms: ttl, words: spanWords(ttl) }])].map(k => ({ value: String(k.ms), label: `Keep ${k.words}` }))}
           />
         </Box>
-        {!hasPolicy && <Notice tone="idle">First Cellar creates the policy that picks this VM ({policyName}); you see both changes before they are made.</Notice>}
+        {!hasPolicy && (
+          <Notice tone="idle">
+            First Cellar creates the policy that picks this VM (<Mono>{policyName}</Mono>); you see both changes before they are made.
+          </Notice>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={close} color="inherit" sx={{ textTransform: 'none' }}>

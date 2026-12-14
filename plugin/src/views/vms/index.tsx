@@ -172,12 +172,17 @@ function useDiskWords(): (r: VmRow) => { tone: 'ok' | 'err' | 'idle'; words: str
       if (!r.claims.length) return { tone: 'idle' as const, words: 'No persistent disk', problems: [] };
       const plans = pvcs.map(p => ({ p, plan: planVolume(p, 'snapshot', world) }));
       const bad = plans.filter(x => !x.plan.ready);
-      const missing = r.claims.length - pvcs.length;
-      if (!bad.length && !missing) return { tone: 'ok' as const, words: `${r.claims.length === 1 ? 'Its disk' : `All ${r.claims.length} disks`} can be snapshotted`, problems: [] };
+      const missing = r.claims.filter(c => !pvcs.some(p => p.metadata.name === c));
+      if (!bad.length && !missing.length) return { tone: 'ok' as const, words: `${r.claims.length === 1 ? 'Its disk' : `All ${r.claims.length} disks`} can be snapshotted`, problems: [] };
       return {
         tone: 'err' as const,
-        words: `${bad.length + missing} of ${r.claims.length} disks cannot be snapshotted`,
-        problems: [...bad.map(x => `${x.p.metadata.name}: ${x.plan.problem ?? ''} ${x.plan.fix ?? ''}`), ...(missing ? [`${missing} claim(s) not found`] : [])],
+        words:
+          r.claims.length === 1
+            ? missing.length
+              ? 'Its claim does not exist'
+              : 'Its disk cannot be snapshotted'
+            : `${bad.length + missing.length} of ${r.claims.length} disks cannot be snapshotted`,
+        problems: [...bad.map(x => `${x.p.metadata.name}: ${x.plan.problem ?? ''} ${x.plan.fix ?? ''}`), ...missing.map(c => `${c}: no such claim in ${r.vm.metadata.namespace}`)],
       };
     },
     [v.pvcs.items, world]
@@ -328,7 +333,7 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
             rows={[
               ['Last recovery point', lastWords(r, now)],
               ['Protected by', r.schedules.length ? r.schedules.map(s => s.schedule.metadata.name).join(', ') : 'No schedule'],
-              ['Disks', <StateLabel key="d" tone={d.tone}>{d.words}</StateLabel>],
+              ['Disks', <StateLabel key="d" tone={d.tone} wrap>{d.words}</StateLabel>],
               d.problems.length ? ['Why', d.problems.join('; ')] : null,
               ['Claims', r.claims.length ? <Mono key="c">{r.claims.join(', ')}</Mono> : 'none'],
             ]}
