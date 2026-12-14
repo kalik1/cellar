@@ -10,15 +10,19 @@ import { backupTime } from '../model/runs';
 import { coverage, excludedBy, madeBefore } from '../model/scope';
 import { Backup, Obj, Schedule } from '../model/types';
 import { NO_LISTS, vmCoverage, vmDisksHeld } from '../model/vms';
+import { excludedReason } from '../ui/reasons';
 
 /**
  * What protects an object: schedules and backups that cover it (namespace,
  * or the VM itself). `nsObj`: its namespace (for a PVC or a VM), whose
- * labels count too. A PVC or a namespace Velero leaves out (excludedBy)
- * has none. A VM Velero leaves out gets no credit for schedules, and keeps
- * its older backups and its last recovery point (the same rule as the VM
- * list, model/vms.ts). `sourcesOf`: the transfer lists for a backup's
- * volumes, as the VM list has them (NO_LISTS when not read).
+ * labels count too. An object Velero leaves out (excludedBy: the label on
+ * it or on its namespace) gets no credit for schedules, and keeps its
+ * older backups and its last recovery point (the same rule as the VM list,
+ * model/vms.ts). A backup is judged by its own spec: Velero writes each
+ * labelled namespace into its excludedNamespaces, so a backup made while
+ * the namespace was labelled is not counted; a label on the object itself
+ * leaves no trace in a backup. `sourcesOf`: the transfer lists for a
+ * backup's volumes, as the VM list has them (NO_LISTS when not read).
  */
 export function protectionOf(
   obj: Obj,
@@ -30,7 +34,6 @@ export function protectionOf(
   const ns = obj.kind === 'Namespace' ? obj.metadata.name : obj.metadata.namespace ?? '';
   const space = obj.kind === 'Namespace' ? obj : nsObj ?? null;
   const excluded = excludedBy(obj, space);
-  if (excluded && obj.kind !== 'VirtualMachine') return { schedules: [], ns, excluded };
   const covers = (spec: Backup['spec'], labels?: Record<string, string>, b?: Backup): 'all' | 'part' | null => {
     if (obj.kind === 'VirtualMachine') {
       // A backup by its own spec (Velero writes a labelled namespace into its excludedNamespaces); a schedule by the label as it is now.
@@ -39,7 +42,8 @@ export function protectionOf(
       // A backup is the VM's recovery point only when it holds its disks (the same rule as the VM list).
       return c === 'part' || (b && !vmDisksHeld(c, obj, b, sourcesOf(b))) ? 'part' : 'all';
     }
-    const c = coverage(spec, ns, space);
+    // A backup by its own spec, as for a VM; a schedule by the label as it is now.
+    const c = coverage(spec, ns, b ? null : space);
     return c === 'none' ? null : c;
   };
   const scheds = (excluded ? [] : schedules)
@@ -50,4 +54,21 @@ export function protectionOf(
     .filter(b => isRestorable(b) && !madeBefore(b, obj) && covers(b.spec, b.metadata.labels, b) === 'all')
     .sort((a, b) => backupTime(b) - backupTime(a))[0];
   return { schedules: scheds, last, ns, excluded };
+}
+
+/** How the section names the object: in its sentences ("this volume"), and in the reasons and excludeWhere ("on the PVC"). */
+export function sectionNames(kind: string): { what: string; thing: string } {
+  if (kind === 'Namespace') return { what: 'this namespace', thing: 'namespace' };
+  if (kind === 'PersistentVolumeClaim') return { what: 'this volume', thing: 'PVC' };
+  return { what: 'this virtual machine', thing: 'VM' };
+}
+
+/**
+ * Why the section's Back up now is off, or null: Velero leaves the object
+ * out (as Back up this VM). A namespace so labelled is refused by Velero
+ * (FailedValidation: it is both included and excluded); a backup of the
+ * namespace of a PVC so labelled completes without it.
+ */
+export function sectionBackUpReason(kind: string, excluded: 'object' | 'namespace' | null, ns: string): string | null {
+  return excluded ? excludedReason(excluded, sectionNames(kind).thing, ns) : null;
 }

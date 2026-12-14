@@ -11,6 +11,10 @@
  * app-bar badge does), and only links; every write happens in Cellar. On
  * a VM it also lists the PodVolumeBackups and DataUploads of the backups
  * made for the VM (by label), as the VM list counts its disks from them.
+ * For an object Velero leaves out (velero.io/exclude-from-backup=true on
+ * it or its namespace) it warns with the label and where it is set, keeps
+ * the last recovery point and Restore…, and Back up now is off with the
+ * reason.
  */
 
 import { CommonComponents, K8s, registerDetailsViewSection } from '@kinvolk/headlamp-plugin/lib';
@@ -32,7 +36,7 @@ import { LinkAction, Mono, RLink } from '../ui/kit';
 import { StateLabel } from '../ui/Mark';
 import { EXCLUDE_LABEL, excludedNote, excludeWhere } from '../ui/reasons';
 import { useTokens } from '../ui/useTokens';
-import { protectionOf } from './protection';
+import { protectionOf, sectionBackUpReason, sectionNames } from './protection';
 
 const KINDS = ['Namespace', 'PersistentVolumeClaim', 'VirtualMachine'];
 
@@ -97,29 +101,14 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
   const place = loc ? locationPlace(loc, { services: [], ingresses: [], nodes: [] }, loc.metadata.namespace ?? '') : null;
   const onlySnap = p.last && p.last.spec?.snapshotMoveData === false && p.last.spec?.snapshotVolumes !== false && !p.last.spec?.defaultVolumesToFsBackup;
   const now = Date.now();
-  const what = obj.kind === 'Namespace' ? 'this namespace' : obj.kind === 'PersistentVolumeClaim' ? 'this volume' : 'this virtual machine';
-  // A VM Velero leaves out keeps its older recovery points (protectionOf): the section says why, then shows them.
-  if (p.excluded && obj.kind !== 'VirtualMachine')
-    return (
-      <CommonComponents.SectionBox title="Backups">
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
-          <StateLabel tone="warn" wrap>
-            Velero leaves {what} out of every backup: {p.excluded === 'object' ? 'it is' : `its namespace ${p.ns} is`} labelled <Mono>velero.io/exclude-from-backup=true</Mono>.
-          </StateLabel>
-          <Box>
-            <LinkAction to={hrefFor('overview')} variant="text">
-              Open Cellar
-            </LinkAction>
-          </Box>
-        </Box>
-      </CommonComponents.SectionBox>
-    );
+  const { what, thing } = sectionNames(obj.kind);
+  // An object Velero leaves out keeps its older recovery points and Restore… (protectionOf): the section says why, then shows them.
   return (
     <CommonComponents.SectionBox title="Backups">
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
         {p.excluded ? (
           <StateLabel tone="warn" wrap>
-            Velero leaves {what} out of every new backup: <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(p.excluded, 'VM', p.ns)}. {excludedNote(p.excluded, 'VM')}
+            Velero leaves {what} out of every new backup: <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(p.excluded, thing, p.ns)}. {excludedNote(p.excluded, thing)}
           </StateLabel>
         ) : (
           <Box>
@@ -166,7 +155,7 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
             </LinkAction>
           ) : (
             <>
-              <LinkAction to={newBackupHref({ namespace: p.ns })} icon="mdi:archive-arrow-down-outline">
+              <LinkAction to={newBackupHref({ namespace: p.ns })} icon="mdi:archive-arrow-down-outline" reason={sectionBackUpReason(obj.kind, p.excluded, p.ns)}>
                 Back up {obj.kind === 'Namespace' ? 'now' : 'its namespace now'}
               </LinkAction>
               {p.last && (

@@ -33,7 +33,7 @@ the Velero feature.
 | Repositories | Every backup repository, its maintenance and Jobs; maintenance and repository settings |
 | Server | Version, plugins, every server and node agent flag in words and who sets it, the ConfigMaps the flags name, Pod Security, Ask the server, the server log |
 | Activity | Every change made from this browser, its outcome and Velero's answer |
-| Headlamp's pages | A Backups section on Namespace and PersistentVolumeClaim pages: what protects it and its last recovery point, Back up now, Restore… |
+| Headlamp's pages | A Backups section on Namespace and PersistentVolumeClaim pages: what protects it and its last recovery point, Back up now, Restore…; for one Velero leaves out (`velero.io/exclude-from-backup=true`), the label and where it is set, and Back up now off |
 
 ## Access
 
@@ -197,6 +197,12 @@ Cellar lives under `/c/<cluster>/backup`:
   still picked. A backup counts as a VM's recovery point when it holds the
   VM's disks: a backup of its whole namespace, or one made for it whose
   records or status show volumes saved.
+- A VM or a PVC labelled `velero.io/exclude-from-backup=true` is left out
+  of every backup made while the label is set, and nothing in a backup
+  records that: Cellar still lists those backups for it, and says so.
+  Restore from a backup made before the label was set. A labelled
+  namespace is recorded (Velero writes it into each new backup's
+  `spec.excludedNamespaces`), so those backups are not counted.
 - The Backups section does not show on a VirtualMachine's page: Headlamp
   0.46's custom resource page does not render plugin sections.
 - A bucket in this cluster's Ceph object store (Rook's ObjectBucketClaim)

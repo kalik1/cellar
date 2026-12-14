@@ -1,6 +1,7 @@
 import { backup, ns, obj, schedule } from '../model/testing';
 import { NO_LISTS, vmRows } from '../model/vms';
-import { protectionOf } from './protection';
+import { excludedNote } from '../ui/reasons';
+import { protectionOf, sectionBackUpReason, sectionNames } from './protection';
 
 describe('protectionOf (details sections)', () => {
   const backups = [
@@ -32,15 +33,55 @@ describe('protectionOf (details sections)', () => {
     expect(protectionOf(late, backups, schedules).last).toBeUndefined();
   });
 
-  it('Velero leaves out a PVC labelled velero.io/exclude-from-backup=true, or one in a namespace so labelled', () => {
+  describe('a PVC or a namespace Velero leaves out keeps its older recovery points; no schedule counts', () => {
+    const EX = { 'velero.io/exclude-from-backup': 'true' };
     const pvc = (labels?: Record<string, string>) => obj('PersistentVolumeClaim', 'data', { metadata: { name: 'data', namespace: 'shop', labels } });
-    const own = protectionOf(pvc({ 'velero.io/exclude-from-backup': 'true' }), backups, schedules);
-    expect(own).toMatchObject({ excluded: 'object', schedules: [] });
-    expect(own.last).toBeUndefined();
-    const inNs = protectionOf(pvc(), backups, schedules, ns('shop', { 'velero.io/exclude-from-backup': 'true' }));
-    expect(inNs).toMatchObject({ excluded: 'namespace', schedules: [] });
-    expect(inNs.last).toBeUndefined();
-    expect(protectionOf(pvc(), backups, schedules, ns('shop')).excluded).toBeNull();
+    // Made while the namespace was labelled: Velero wrote it into the backup's excludedNamespaces.
+    const whileNsLabelled = backup('shop-3', { at: '2026-12-14T05:00:00Z', ns: ['*'], spec: { excludedNamespaces: ['shop'] } });
+    // Made while only the PVC was labelled: nothing in the backup's spec says so.
+    const whilePvcLabelled = backup('shop-4', { at: '2026-12-14T06:00:00Z', ns: ['shop'] });
+
+    it('a PVC labelled itself: the newest backup of its namespace, which may not hold it (no trace in the spec)', () => {
+      const p = protectionOf(pvc(EX), [whilePvcLabelled, ...backups], schedules, ns('shop'));
+      expect(p).toMatchObject({ excluded: 'object', schedules: [] });
+      expect(p.last?.metadata.name).toBe('shop-4');
+      expect(protectionOf(pvc(EX), backups, schedules, ns('shop')).last?.metadata.name).toBe('shop-1');
+    });
+
+    it('a PVC in a labelled namespace: backups made while the label was set are not counted, the older ones are', () => {
+      const p = protectionOf(pvc(), [whileNsLabelled, ...backups], schedules, ns('shop', EX));
+      expect(p).toMatchObject({ excluded: 'namespace', schedules: [] });
+      expect(p.last?.metadata.name).toBe('shop-1');
+    });
+
+    it('a labelled namespace: the same, by the backups\' own excludedNamespaces', () => {
+      const p = protectionOf(ns('shop', EX), [whileNsLabelled, ...backups], schedules);
+      expect(p).toMatchObject({ excluded: 'object', schedules: [] });
+      expect(p.last?.metadata.name).toBe('shop-1');
+      // Only backups made while it was labelled: none kept.
+      expect(protectionOf(ns('shop', EX), [whileNsLabelled], schedules).last).toBeUndefined();
+    });
+
+    it('without the label nothing changes', () => {
+      expect(protectionOf(pvc(), backups, schedules, ns('shop'))).toMatchObject({ excluded: null });
+      expect(protectionOf(pvc(), backups, schedules, ns('shop')).schedules.map(x => x.s.metadata.name)).toEqual(['nightly', 'paused']);
+      expect(protectionOf(ns('shop'), [whileNsLabelled, ...backups], schedules).last?.metadata.name).toBe('shop-1');
+    });
+
+    it('Back up now is off with the label and where it is set; on without it', () => {
+      expect(sectionBackUpReason('PersistentVolumeClaim', 'object', 'shop')).toBe('Velero leaves this PVC out of every new backup: velero.io/exclude-from-backup=true is set on the PVC');
+      expect(sectionBackUpReason('PersistentVolumeClaim', 'namespace', 'shop')).toBe('Velero leaves this PVC out of every new backup: velero.io/exclude-from-backup=true is set on its namespace shop');
+      expect(sectionBackUpReason('Namespace', 'object', 'shop')).toBe('Velero leaves this namespace out of every new backup: velero.io/exclude-from-backup=true is set on the namespace');
+      expect(sectionBackUpReason('Namespace', null, 'shop')).toBeNull();
+    });
+
+    it('the warning: a labelled PVC gets the VM\'s words (pick a backup made before the label); a labelled namespace, the namespace words', () => {
+      expect(excludedNote('object', sectionNames('PersistentVolumeClaim').thing)).toBe(
+        "Its schedules no longer protect it; remove the label to back it up again. Every backup made while the label is set leaves the PVC out, and nothing in a backup's spec says so: before you restore, pick a backup made before the label was set."
+      );
+      expect(excludedNote('object', sectionNames('Namespace').thing)).toBe(excludedNote('namespace', 'PVC'));
+      expect(excludedNote('object', sectionNames('Namespace').thing)).toMatch(/Backups made while the label was set leave the namespace out and are not counted here/);
+    });
   });
 
   it('a VM Velero leaves out keeps its older recovery points; no schedule counts', () => {

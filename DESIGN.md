@@ -313,17 +313,19 @@ plugin/
   DataUploads, and without them a backup that asked for file copy counts,
   as the status keeps no file copy count), and Back up this VM backs up the
   namespace instead. "A restore may import a DataVolume again" is read
-  from KubeVirt's code, not verified here (no CDI on the devlab).
-  A VM Velero leaves out (`velero.io/exclude-from-backup=true` on it or its
-  namespace) keeps its older recovery points and Restore, and no schedule
-  counts as protecting it. Velero writes a labelled namespace into each
-  backup's `spec.excludedNamespaces`, so those backups are not counted; a
-  label on the VM leaves no trace in a backup, so one made while it is set
-  is still listed: the VM screens say so, and to restore from a backup
-  made before the label was set (Cellar does not date the label). The VM
+  from KubeVirt's code, not verified here (no CDI on the devlab). The VM
   screens were run against KubeVirt 1.9.1's CRDs without a controller:
   what a running KubeVirt adds (status, launcher pods, the plugin's graph,
   guest freeze) is not.
+- An object Velero leaves out (`velero.io/exclude-from-backup=true` on a
+  VM, a PVC or a namespace, or on the namespace of the VM or PVC) keeps its
+  older recovery points and Restore, no schedule counts as protecting it,
+  and Back up is off with the reason (the VM screens and the details
+  sections). Velero writes a labelled namespace into each new backup's
+  `spec.excludedNamespaces`, so those backups are not counted; a label on a
+  VM or a PVC leaves no trace in a backup, so one made while it is set is
+  still listed: the screens say so, and to restore from a backup made
+  before the label was set (Cellar does not date the label).
 - Headlamp 0.46's custom resource page does not render plugin sections:
   the VirtualMachine Backups section shows nowhere yet.
 - The restore wizard's check for existing objects lists each kind in the
