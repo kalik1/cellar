@@ -317,7 +317,9 @@ plugin/
 - Headlamp 0.46's custom resource page does not render plugin sections:
   the VirtualMachine Backups section shows nowhere yet.
 - The restore wizard's check for existing objects lists each kind in the
-  target namespaces: what the role cannot list is said ("Not checked").
+  target namespaces, and the backup's cluster-wide objects (which keep
+  their names whatever the mapping) unless the restore leaves them out:
+  what the role cannot list is said ("Not checked").
 - The Ceph bucket flow (ObjectBucketClaim) and k4all's read-only flags are
   built and unit-tested, not run on a cluster with Rook or on k4all.
 - Tables render 300 rows, then "Show all"; logs the last 3000 lines.

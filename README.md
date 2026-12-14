@@ -101,7 +101,9 @@ neither works, why.
 
 Cellar finds Velero's namespace on its own (the Deployment running
 `velero/velero`, else where the storage locations are); with several, a
-picker in the top bar chooses.
+picker in the top bar chooses. A namespace chosen or typed there is kept
+per cluster; a typed one says so there, with "Find Velero on its own"
+to go back to detection.
 
 ## Install
 
