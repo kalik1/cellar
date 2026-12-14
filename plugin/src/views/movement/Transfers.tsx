@@ -99,9 +99,9 @@ export function TransferTable({ m }: { m: Movement }) {
         );
       },
     },
-    // Shown on wide tables only: at 1600 px they pushed Started and Took out of sight (a transfer's page names both).
-    { id: 'node', header: 'Node', sort: x => x.node ?? '', cell: x => <Mono>{x.node ?? '—'}</Mono>, minWidth: 1400 },
-    { id: 'mover', header: 'Data mover', sort: x => x.dataMover ?? '', cell: x => x.dataMover ?? '—', minWidth: 1400 },
+    // Shown on wide tables only (the whole table needs ~1480 px): at 1600 px they pushed Started and Took out of sight (a transfer's page names both).
+    { id: 'node', header: 'Node', sort: x => x.node ?? '', cell: x => <Mono>{x.node ?? '—'}</Mono>, minWidth: 1500 },
+    { id: 'mover', header: 'Data mover', sort: x => x.dataMover ?? '', cell: x => x.dataMover ?? '—', minWidth: 1500 },
     // Sorted by when it started (the newest first); a separate column says how long it took.
     {
       id: 'time',
