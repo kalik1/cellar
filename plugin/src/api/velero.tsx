@@ -260,7 +260,8 @@ export function useLiveStamp(): { at: number; error: string | null } {
   );
 }
 
-function useListState(cls: any, opts: Record<string, any>): ListState {
+/** A Headlamp list as a ListState (for lists a single view needs, such as pods). */
+export function useListState(cls: any, opts: Record<string, any>): ListState {
   const res = cls.useList(opts);
   const fetching = !!(res as any).isFetching;
   const failed = (res as any).error;
@@ -374,6 +375,11 @@ function usePermissions(ns: string): Permissions {
     cancelTransfers: useCanState(a('patch', 'velero.io', 'datauploads')),
     editRepositories: useCanState(a('patch', 'velero.io', 'backuprepositories')),
   };
+}
+
+/** Every pod of the cluster, polled once a minute: mounted only by the views that need it (file copy readiness). */
+export function usePods(): ListState {
+  return useListState(R().Pod, { refetchInterval: 60_000 });
 }
 
 /* --------------------------------------------------------------- provider */

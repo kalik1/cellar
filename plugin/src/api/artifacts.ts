@@ -150,7 +150,7 @@ export function execVelero(ns: string, pod: string, args: string[], timeoutMs = 
 
 async function viaExec(ctx: ArtifactContext, kind: DownloadTargetKind, name: string): Promise<Artifact> {
   const args = execArgs(kind, name);
-  if (!args) throw new Error(`The Velero CLI cannot give ${KINDS[kind].words}: it needs the download.`);
+  if (!args) throw new Error(`The Velero CLI cannot give ${KINDS[kind].words}: only a download through the storage location can.`);
   const pod = await serverPod(ctx.ns);
   if (!pod) throw new Error(`No running Velero server pod in ${ctx.ns} to run the CLI in.`);
   const r = await execVelero(ctx.ns, pod.metadata.name, args);
