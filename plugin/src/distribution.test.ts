@@ -5,7 +5,9 @@ import path from 'path';
 // Each GitHub Release carries cellar-cluster.yaml, distribution/rbac.yaml as
 // it is (.github/scripts/cluster-bundles.sh), which distributions install
 // with the plugin. It must apply on any cluster, whatever namespace Velero
-// runs in: cluster-wide roles only, no binding.
+// runs in: cluster-wide roles only, no role binding; and the admission
+// policy that keeps hooks (commands run through Velero's cluster-admin
+// account) to cellar-admin, with its binding.
 
 interface Rule {
   apiGroups: string[];
@@ -18,6 +20,7 @@ interface K8sObject {
   metadata: { name: string; namespace?: string; labels?: Record<string, string> };
   rules?: Rule[];
   aggregationRule?: { clusterRoleSelectors: { matchLabels: Record<string, string> }[] };
+  spec?: any;
 }
 
 const root = path.resolve('..', 'distribution');
@@ -48,8 +51,9 @@ describe('cellar-cluster.yaml', () => {
     expect(roles.map(o => o.metadata.name).sort()).toEqual([...ALL_ROLES].sort());
   });
 
-  it('holds nothing namespaced and no binding', () => {
-    expect(rbac.filter(o => o.metadata.namespace || o.kind !== 'ClusterRole').map(o => `${o.kind}/${o.metadata.name}`)).toEqual([]);
+  it('holds nothing namespaced and no role binding: roles, and the hooks admission policy with its binding', () => {
+    const allowed = ['ClusterRole', 'ValidatingAdmissionPolicy', 'ValidatingAdmissionPolicyBinding'];
+    expect(rbac.filter(o => o.metadata.namespace || !allowed.includes(o.kind)).map(o => `${o.kind}/${o.metadata.name}`)).toEqual([]);
   });
 
   it('uses no wildcards', () => {
@@ -153,5 +157,37 @@ describe('Headlamp values', () => {
       expect(text, f).toContain(`ghcr.io/kalik1/cellar-headlamp-plugin:${version}`);
       expect(text, f).toContain('/headlamp/plugins/cellar-headlamp-plugin');
     }
+  });
+});
+
+describe("hooks (commands run through Velero's cluster-admin account)", () => {
+  const policy = rbac.find(o => o.kind === 'ValidatingAdmissionPolicy');
+  const binding = rbac.find(o => o.kind === 'ValidatingAdmissionPolicyBinding');
+
+  it('only cellar-admin may create backuphooks.cellar.magesgate.com', () => {
+    expect(verbs('cellar-admin', 'cellar.magesgate.com', 'backuphooks')).toEqual(['create']);
+    for (const name of ['cellar-viewer', 'cellar-operator', 'cellar-operator-rules', 'cellar-admin-cluster']) expect(verbs(name, 'cellar.magesgate.com', 'backuphooks'), name).toEqual([]);
+  });
+
+  it('a policy checks Backups and Schedules when they are created or changed, and fails closed', () => {
+    expect(policy?.metadata.name).toBe('cellar-backup-hooks');
+    expect(policy?.spec.failurePolicy).toBe('Fail');
+    expect(policy?.spec.matchConstraints.resourceRules).toEqual([{ apiGroups: ['velero.io'], apiVersions: ['*'], operations: ['CREATE', 'UPDATE'], resources: ['backups', 'schedules'] }]);
+  });
+
+  it('it reads spec.hooks of a Backup and spec.template.hooks of a Schedule, and lets unchanged hooks through', () => {
+    const vars = Object.fromEntries((policy?.spec.variables ?? []).map((x: { name: string; expression: string }) => [x.name, x.expression]));
+    expect(vars.hooks).toContain('object.?spec.?template.?hooks.?resources');
+    expect(vars.hooks).toContain('object.?spec.?hooks.?resources');
+    expect(vars.oldHooks).toContain('oldObject == null');
+    const [rule] = policy?.spec.validations ?? [];
+    expect(rule.expression).toContain('size(variables.hooks) == 0');
+    expect(rule.expression).toContain('variables.hooks == variables.oldHooks');
+    // Namespaced: cellar-admin is bound with a RoleBinding in Velero's namespace.
+    expect(rule.expression).toContain("authorizer.group('cellar.magesgate.com').resource('backuphooks').namespace(request.namespace).check('create').allowed()");
+  });
+
+  it('its binding denies', () => {
+    expect(binding?.spec).toEqual({ policyName: 'cellar-backup-hooks', validationActions: ['Deny'] });
   });
 });

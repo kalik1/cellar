@@ -38,11 +38,24 @@
 #                         repositories, cancelling transfers, restarting node
 #                         agents, deleting restore records, the server's
 #                         log. This is a cluster administrator's role.
+#                         It also may set hooks on Backups and Schedules
+#                         (create on the virtual resource
+#                         backuphooks.cellar.magesgate.com, below).
 #   cellar-admin-cluster  (bind with a ClusterRoleBinding) + marks
 #                         VolumeSnapshotClasses for Velero (the label
 #                         velero.io/csi-volumesnapshot-class): snapshot
 #                         classes are cluster objects, so this part cannot
 #                         live in the namespaced cellar-admin.
+#
+# Hooks: a Backup's or Schedule's spec.hooks run commands in the matching
+# pods through Velero's service account (cluster-admin), so creating
+# Backups is not enough to set them. The ValidatingAdmissionPolicy
+# cellar-backup-hooks (end of this file) refuses a Backup or Schedule whose
+# hooks are set or changed unless the requester may create
+# backuphooks.cellar.magesgate.com in its namespace: cellar-admin may,
+# cellar-operator may not, cluster administrators and Velero's own service
+# account may (a schedule's backups keep its hooks). Needs Kubernetes 1.30
+# or newer (admissionregistration.k8s.io/v1, CEL authorizer).
 #
 # Bind cellar-viewer, cellar-operator and cellar-admin-cluster with a
 # ClusterRoleBinding; bind cellar-admin with a RoleBinding in the namespace
@@ -165,6 +178,10 @@ rules:
   - apiGroups: ['']
     resources: [pods/exec]
     verbs: [create, get]
+  # Hooks on Backups and Schedules (a virtual resource: only the admission policy below asks for it).
+  - apiGroups: [cellar.magesgate.com]
+    resources: [backuphooks]
+    verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -176,6 +193,57 @@ rules:
   - apiGroups: [snapshot.storage.k8s.io]
     resources: [volumesnapshotclasses]
     verbs: [patch]
+---
+# Refuses hooks on Backups and Schedules from whoever may not create
+# backuphooks.cellar.magesgate.com in their namespace (see the top of this
+# file). Only hook rules that are set or changed are checked: Velero and
+# other controllers update Backups without that right.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cellar-backup-hooks
+  labels: {app.kubernetes.io/part-of: cellar}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [velero.io]
+        apiVersions: ['*']
+        operations: [CREATE, UPDATE]
+        resources: [backups, schedules]
+  variables:
+    - name: hooks
+      expression: >-
+        request.resource.resource == 'schedules'
+        ? object.?spec.?template.?hooks.?resources.orValue([])
+        : object.?spec.?hooks.?resources.orValue([])
+    - name: oldHooks
+      expression: >-
+        oldObject == null ? [] :
+        request.resource.resource == 'schedules'
+        ? oldObject.?spec.?template.?hooks.?resources.orValue([])
+        : oldObject.?spec.?hooks.?resources.orValue([])
+  validations:
+    - expression: >-
+        size(variables.hooks) == 0 ||
+        variables.hooks == variables.oldHooks ||
+        authorizer.group('cellar.magesgate.com').resource('backuphooks').namespace(request.namespace).check('create').allowed()
+      reason: Forbidden
+      message: >-
+        Hooks run commands in pods through Velero's service account
+        (cluster-admin): setting them needs create on
+        backuphooks.cellar.magesgate.com in this namespace (the cellar-admin
+        role). Remove spec.hooks (a Schedule: spec.template.hooks) or ask a
+        backup administrator.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cellar-backup-hooks
+  labels: {app.kubernetes.io/part-of: cellar}
+spec:
+  policyName: cellar-backup-hooks
+  validationActions: [Deny]
 ---
 # Example: backup administrators of the velero namespace.
 # apiVersion: rbac.authorization.k8s.io/v1

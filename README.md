@@ -38,11 +38,18 @@ any object anywhere.
 | Role | Gives |
 |---|---|
 | `cellar-viewer` | Every Velero object (but DownloadRequests) and what Cellar draws around them: namespaces, volumes, StorageClasses, snapshot classes, CSI drivers, nodes, the Velero Deployment and node agents, Services and Ingresses, ConfigMaps, virtual machines. Never a Secret |
-| `cellar-operator` | + backs up: creates Backups ("back up now", from a schedule too) and ServerStatusRequests |
-| `cellar-admin` | (bind in Velero's namespace, with cellar-operator) + restores, reads logs, results and contents (DownloadRequests, and the Velero CLI in the server pod through exec), deletes backups, manages storage locations and their credentials (written, never read back), schedules, the ConfigMaps Velero reads, repositories, transfers and node agents. A cluster administrator's role |
+| `cellar-operator` | + backs up: creates Backups ("back up now", from a schedule too) and ServerStatusRequests; without hooks (below) |
+| `cellar-admin` | (bind in Velero's namespace, with cellar-operator) + restores, reads logs, results and contents (DownloadRequests, and the Velero CLI in the server pod through exec), deletes backups, manages storage locations and their credentials (written, never read back), schedules, the ConfigMaps Velero reads, repositories, transfers and node agents, and sets hooks. A cluster administrator's role |
 | `cellar-admin-cluster` | (bind cluster-wide) + marks VolumeSnapshotClasses for Velero |
 
 Controls a role does not allow are disabled with the reason.
+
+Hooks (`spec.hooks` of a Backup, `spec.template.hooks` of a Schedule) run
+commands in the matching pods through Velero's service account, so the
+admission policy `cellar-backup-hooks` in the same file refuses them from
+anyone who may not `create` `backuphooks.cellar.magesgate.com` in Velero's
+namespace (cellar-admin may; cluster administrators and Velero itself pass).
+It needs Kubernetes 1.30 or newer.
 
 ### How Cellar reads logs, results and contents
 
