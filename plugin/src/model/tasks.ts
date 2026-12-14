@@ -165,6 +165,11 @@ export const tasks = new TaskStore();
 export type Lookup = (kind: string, namespace: string, name: string) => Obj | null | undefined;
 
 /** Outcome of an `until` check: null while waiting (no news). */
+/** A Velero phase in words, as the screens say it: "PartiallyFailed" → "Partially failed". */
+export function phaseWords(ph: string): string {
+  return ph.replace(/([a-z])([A-Z])/g, (_m, a: string, b: string) => `${a} ${b.toLowerCase()}`);
+}
+
 export type UntilResult = { status: TaskStatus; message?: string; progress?: number } | null;
 
 /** A readable reason from an object's status: Velero's validation errors, failure reason, message, errors. */
@@ -195,10 +200,10 @@ export function checkUntil(u: Until, get: Lookup, elapsedMs: number): UntilResul
       if (o === undefined) return null;
       if (o === null) return elapsedMs > (u.missingMs ?? 30_000) ? { status: 'failed', message: `The ${u.kind} ${u.name} is gone` } : null;
       const ph: string = o.status?.phase ?? '';
-      if (u.done.includes(ph)) return { status: 'done', message: ph, progress: 100 };
-      if (u.warn?.includes(ph)) return { status: 'warning', message: statusReason(o) ?? ph };
-      if (u.failed.includes(ph)) return { status: 'failed', message: statusReason(o) ?? ph };
-      return { status: 'running', message: ph || undefined, progress: progressOf(o) };
+      if (u.done.includes(ph)) return { status: 'done', message: phaseWords(ph), progress: 100 };
+      if (u.warn?.includes(ph)) return { status: 'warning', message: statusReason(o) ?? phaseWords(ph) };
+      if (u.failed.includes(ph)) return { status: 'failed', message: statusReason(o) ?? phaseWords(ph) };
+      return { status: 'running', message: ph ? phaseWords(ph) : undefined, progress: progressOf(o) };
     }
     case 'gone': {
       const o = get(u.kind, u.namespace, u.name);

@@ -14,7 +14,7 @@ describe('until', () => {
   it('waits for a phase, reports Velero\'s validation errors', () => {
     const u = { type: 'phase' as const, kind: 'Backup', namespace: 'velero', name: 'b', done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'] };
     objects.set('Backup/b', { metadata: { name: 'b' }, status: { phase: 'InProgress', progress: { itemsBackedUp: 5, totalItems: 10 } } });
-    expect(checkUntil(u, get, 1000)).toEqual({ status: 'running', message: 'InProgress', progress: 50 });
+    expect(checkUntil(u, get, 1000)).toEqual({ status: 'running', message: 'In progress', progress: 50 });
     objects.set('Backup/b', { metadata: { name: 'b' }, status: { phase: 'FailedValidation', validationErrors: ['backup storage location x is read-only'] } });
     expect(checkUntil(u, get, 1000)).toEqual({ status: 'failed', message: 'backup storage location x is read-only' });
     objects.set('Backup/b', { metadata: { name: 'b' }, status: { phase: 'Completed' } });
