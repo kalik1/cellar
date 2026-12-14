@@ -45,12 +45,15 @@ export interface Artifact {
   others?: { via: Transport | 'role'; text: string }[];
 }
 
+/** Why a way did not work: the way, the role, or an error that belongs to neither (a bug, a lost connection). */
+export type ReasonVia = Transport | 'role' | 'error';
+
 export class ArtifactUnavailable extends Error {
   /** Why each way did not work, in words. */
-  reasons: { via: Transport | 'role'; text: string }[];
+  reasons: { via: ReasonVia; text: string }[];
   /** No way was tried: the role allows none (plan() denied both). Trying again would not help. */
   roleOnly: boolean;
-  constructor(what: string, reasons: { via: Transport | 'role'; text: string }[], roleOnly = false) {
+  constructor(what: string, reasons: { via: ReasonVia; text: string }[], roleOnly = false) {
     super(`Cellar could not read ${what}.`);
     this.reasons = reasons;
     this.roleOnly = roleOnly;
@@ -300,7 +303,7 @@ export function useArtifact(ctx: ArtifactContext | null, kind: DownloadTargetKin
     setSt({ loading: true, data: null, error: null });
     readArtifact(ctx, kind, name).then(
       data => alive && setSt({ loading: false, data, error: null }),
-      e => alive && setSt({ loading: false, data: null, error: e instanceof ArtifactUnavailable ? e : new ArtifactUnavailable(KINDS[kind].words, [{ via: 'role', text: String(e?.message ?? e) }]) })
+      e => alive && setSt({ loading: false, data: null, error: e instanceof ArtifactUnavailable ? e : new ArtifactUnavailable(KINDS[kind].words, [{ via: 'error', text: String(e?.message ?? e) }]) })
     );
     return () => {
       alive = false;

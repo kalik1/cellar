@@ -8,11 +8,12 @@
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import React from 'react';
-import { Artifact, ArtifactState } from '../api/artifacts';
+import { Artifact, ArtifactState, ReasonVia } from '../api/artifacts';
 import { Action, Notice } from './kit';
 import { useTokens } from './useTokens';
 
-const VIA_WORDS = { download: 'Through the storage location', exec: 'With the Velero CLI in the server pod', role: 'Your role' } as const;
+/** The label of a reason; an unexpected error is said as it is, under no way and not as the role. */
+const VIA_WORDS: Record<ReasonVia, string | null> = { download: 'Through the storage location', exec: 'With the Velero CLI in the server pod', role: 'Your role', error: null };
 
 export function ArtifactGate({ state, what, children }: { state: ArtifactState; what: string; children: (a: Artifact) => React.ReactNode }) {
   const t = useTokens();
@@ -35,7 +36,8 @@ export function ArtifactGate({ state, what, children }: { state: ArtifactState; 
         <Box component="ul" sx={{ m: 0, pl: 2.5, '& li': { mb: 0.5 } }}>
           {state.error.reasons.map((r, i) => (
             <li key={i}>
-              <strong>{VIA_WORDS[r.via]}:</strong> {r.text}
+              {VIA_WORDS[r.via] && <strong>{VIA_WORDS[r.via]}: </strong>}
+              {r.text}
             </li>
           ))}
           {!state.error.reasons.length && <li>Neither way is open to your role.</li>}
