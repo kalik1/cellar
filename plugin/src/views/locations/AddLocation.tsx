@@ -30,7 +30,7 @@ import { bucketClaim, fromBucketClaim, isBucketClass, Kind, locationProblems, ne
 import { BackupStorageLocation, Obj } from '../../model/types';
 import { hrefFor, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
-import { DetailsSwitch, Field, RadioRows, SelectInput, TextInput, YamlInput } from '../../ui/form';
+import { DetailsSwitch, Field, RadioRows, SelectInput, Step, TextInput, YamlInput } from '../../ui/form';
 import { Action, LinkAction, Mono, Notice, Page, Panel } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { WHERE_TONE } from '../../ui/Place';
@@ -38,26 +38,6 @@ import { useTokens } from '../../ui/useTokens';
 import { manageReason, secretsReason } from './actions';
 import { LocationForm, NO_TYPED, Typed } from './LocationForm';
 import { saveLocation } from './save';
-
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  const t = useTokens();
-  return (
-    <Box component="section" aria-label={title} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '32px minmax(0, 1fr)' }, gap: 1.5 }}>
-      <Box
-        aria-hidden
-        sx={{ display: { xs: 'none', md: 'flex' }, width: 28, height: 28, borderRadius: '50%', alignItems: 'center', justifyContent: 'center', border: `1.5px solid ${t.rule}`, fontWeight: 700, fontSize: t.type.small, color: t.muted }}
-      >
-        {n}
-      </Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Box component="h2" sx={{ m: 0, mb: 1, fontSize: t.type.section, fontWeight: 600 }}>
-          {title}
-        </Box>
-        {children}
-      </Box>
-    </Box>
-  );
-}
 
 interface Simple {
   kind: Kind;

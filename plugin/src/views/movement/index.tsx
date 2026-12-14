@@ -49,7 +49,6 @@ function SettingsSummary() {
   return (
     <Panel
       title="Node agent settings"
-      icon="mdi:tune-variant"
       actions={
         <LinkAction to={hrefFor('movement', 'settings')} icon="mdi:pencil-outline">
           {name ? 'Edit settings' : 'Prepare settings'}

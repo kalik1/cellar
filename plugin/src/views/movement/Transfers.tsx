@@ -117,7 +117,7 @@ export function TransferTable({ m }: { m: Movement }) {
     },
   ];
   return (
-    <Panel title="Transfers" icon="mdi:swap-vertical" dense>
+    <Panel title="Transfers" dense>
       <Toolbar sx={{ gap: 1.5, py: 1.25 }}>
         <TextField select size="small" label="Kind" value={kind} onChange={e => setKind(e.target.value as KindFilter)} sx={{ minWidth: 200 }} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
           <MenuItem value="">All kinds</MenuItem>

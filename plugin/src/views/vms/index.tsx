@@ -31,6 +31,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
+import { BACKUP_REASON, RESTORE_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from '../overview/useWindow';
 import { backUpVm, restoreVm } from './actions';
@@ -251,14 +252,14 @@ function VmTable({ rows, now }: { rows: VmRow[]; now: number }) {
       header: '',
       align: 'right',
       cell: r => (
-        <Action variant="text" onClick={() => backUpVm(v, r.vm)} reason={v.permissions.createBackup === false ? 'Your role cannot create backups (cellar-operator)' : null}>
+        <Action variant="text" onClick={() => backUpVm(v, r.vm)} reason={v.permissions.createBackup === false ? BACKUP_REASON : null}>
           Back up
         </Action>
       ),
     },
   ];
   return (
-    <Panel title="Virtual machines" icon="mdi:monitor" dense>
+    <Panel title="Virtual machines" dense>
       <DataTable
         label="Virtual machines"
         rows={rows}
@@ -310,10 +311,10 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
               Open the VM
             </LinkAction>
           )}
-          <Action icon="mdi:backup-restore" onClick={() => restoreVm(v, r)} reason={v.permissions.createRestore === false ? 'Your role cannot restore (cellar-admin)' : !r.backups.length ? 'No recovery point holds it' : null}>
+          <Action icon="mdi:backup-restore" onClick={() => restoreVm(v, r)} reason={v.permissions.createRestore === false ? RESTORE_REASON : !r.backups.length ? 'No recovery point holds it' : null}>
             Restore this VM…
           </Action>
-          <Action variant="contained" icon="mdi:archive-arrow-down-outline" onClick={() => backUpVm(v, r.vm)} reason={v.permissions.createBackup === false ? 'Your role cannot create backups (cellar-operator)' : null}>
+          <Action variant="contained" icon="mdi:archive-arrow-down-outline" onClick={() => backUpVm(v, r.vm)} reason={v.permissions.createBackup === false ? BACKUP_REASON : null}>
             Back up this VM
           </Action>
         </>

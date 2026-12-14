@@ -14,6 +14,7 @@ import { useSettings } from '../../shell/settings';
 import { Band, LinkAction } from '../../ui/kit';
 import { Glyph } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
+import { BACKUP_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from './useWindow';
 
@@ -51,7 +52,7 @@ export function OverviewBand({ now }: { now: number }) {
               to={newBackupHref()}
               variant="contained"
               icon="mdi:archive-arrow-down-outline"
-              reason={v.permissions.createBackup === false ? 'Your role cannot create backups (cellar-operator)' : null}
+              reason={v.permissions.createBackup === false ? BACKUP_REASON : null}
               sx={{ mr: 'auto', background: t.vaultText, color: t.vault, '&:hover': { background: '#FFFFFF' }, '&:focus-visible': { outline: `2px solid ${t.vaultText}`, outlineOffset: 2 } }}
             >
               Back up now

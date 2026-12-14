@@ -103,7 +103,6 @@ export function Policies() {
   return (
     <Panel
       title="Volume policies"
-      icon="mdi:filter-cog-outline"
       dense
       actions={
         <LinkAction to={hrefFor('volumes', 'policies', 'new')} icon="mdi:plus" reason={rights.create === false ? ADMIN : null}>

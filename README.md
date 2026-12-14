@@ -24,7 +24,16 @@ the Velero feature.
 | Backups | Every backup with its result, when, how long it took, until when it is kept, its schedule, what it holds, how its volumes were saved and where it lives; filters in the URL |
 | A backup | Its label: result in words, taken and kept until, where it lives and whether it survives losing the cluster, what it holds by namespace, volumes by method; Restore…; download its log, contents or YAML, describe it with the Velero CLI; delete it (its consequences listed, the name typed). Tabs: contents, volumes (with transfer progress), hooks, item operations, logs, warnings and errors, YAML |
 | Back up now | What to protect (namespaces, apps by label, the whole cluster), how volumes are saved (snapshot and copy, snapshot only, file copy, skip: what each means and whether it works for the volumes in question), where and for how long; then every Backup field and its YAML |
-| Coming next | Schedules and protection plans, restores and the restore wizard, storage locations, volumes and snapshot classes, virtual machines, data movement, repositories, the server, activity (their screens say what they will show) |
+| Schedules | The week clock: seven days of each schedule's runs, overlaps and coinciding runs; protection plans (fast local + nightly off-site, nightly off-site, weekly: what each keeps and loses, in words); a schedule's page (its rack row, Back up now, Restore the latest, Pause, Resume with or without the run that is due, Edit, Delete); the full Schedule form with a cron builder |
+| Restores | Every restore and its outcome per namespace; a restore's page (what came back, volumes, item operations, log, problems); the wizard: the mapping from the backup's namespaces to where they go, the objects that already exist there, the storage the volumes need, four questions, then every Restore field; resource modifiers, the storage class and image mappings (create, edit, delete) |
+| Storage locations | The route from this cluster to the bucket and whether it is inside or outside this cluster; Add storage location (S3-compatible, Amazon S3, a bucket in this cluster's Ceph object store); Make default, Edit, Replace credentials (written, never shown), Delete (and, if you choose, forget its backups: the records go, the data stays in the bucket); the CORS rule and command for reading logs in the browser; snapshot locations |
+| Volumes | The method matrix: each StorageClass against snapshot and copy, snapshot only and file copy, ready or why not, with the fix; snapshot classes per CSI driver (Mark for Velero, Unmark); every volume, who uses it and what each schedule does with it; volume policies (form for every key, Velero's own checks, what would happen to each volume) |
+| Virtual machines | With KubeVirt: a rack row per VM, what protects it, its disks and guest freeze; Back up this VM (that VM only, through a volume policy) and Restore this VM |
+| Data movement | The node strip (node agents and the transfers on each node); every upload, download and file copy with why it waits, Cancel; node agent settings (every key, form and JSON), Restart node agents |
+| Repositories | Every backup repository, its maintenance and Jobs; maintenance and repository settings |
+| Server | Version, plugins, every server and node agent flag in words and who sets it, the ConfigMaps the flags name, Pod Security, Ask the server, the server log |
+| Activity | Every change made from this browser, its outcome and Velero's answer |
+| Headlamp's pages | A Backups section on Namespace and PersistentVolumeClaim pages: what protects it and its last recovery point, Back up now, Restore… |
 
 ## Access
 
@@ -42,7 +51,15 @@ any object anywhere.
 | `cellar-admin` | (bind with a RoleBinding in Velero's namespace, with cellar-operator; never cluster-wide) + restores, reads logs, results and contents (DownloadRequests, and the Velero CLI in the server pod through exec), deletes backups, manages storage locations and their credentials (written, never shown), schedules, the ConfigMaps Velero reads, repositories, transfers and node agents, and sets hooks. In that namespace it also gets a Secret by name (a Ceph bucket claim's keys, copied into Velero's credentials, never shown), makes Ceph bucket claims, and deletes Backup records (forgetting a deleted location's backups: their data stays in the bucket). A cluster administrator's role |
 | `cellar-admin-cluster` | (bind cluster-wide) + marks VolumeSnapshotClasses for Velero |
 
-Controls a role does not allow are disabled with the reason.
+Controls a role does not allow are disabled with the reason (it shows on
+hover and on keyboard focus).
+
+Why this cut: a viewer can see everything that tells whether the cluster
+can be brought back, and nothing that opens a backup's contents. An
+operator can make a recovery point now (the button people need during an
+incident) and nothing more. Restoring, reading a backup's files and every
+setting are an administrator's: each of them can read or write anything in
+the cluster through Velero's own account.
 
 Hooks (`spec.hooks` of a Backup, `spec.template.hooks` of a Schedule) run
 commands in the matching pods through Velero's service account, so the
@@ -133,7 +150,39 @@ Cellar lives under `/c/<cluster>/backup`:
 | `/c/<cluster>/backup/backups` | Backups (filters in the query: `?phase=failed&schedule=nightly`) |
 | `/c/<cluster>/backup/backups/<name>[/<tab>]` | A backup |
 | `/c/<cluster>/backup/backups/new[?namespace=<ns>]` | Back up now |
-| `/c/<cluster>/backup/restores/new?backup=<name>` | Restore from a backup |
+| `/c/<cluster>/backup/schedules[/<name>]` | Schedules, a schedule (`/new`: a protection plan, `/plan/<plan>`: a plan) |
+| `/c/<cluster>/backup/restores/new?backup=<name>[&namespace=<ns>]` | Restore from a backup (`?schedule=<name>`: its newest completed backup) |
+| `/c/<cluster>/backup/restores/modifiers` | Resource modifiers and the storage class and image mappings |
+| `/c/<cluster>/backup/locations[/<name>]` | Storage locations, a location (`/new`: add one) |
+| `/c/<cluster>/backup/volumes` | Volumes, snapshot classes and volume policies |
+| `/c/<cluster>/backup/vms` | Virtual machines (with KubeVirt) |
+| `/c/<cluster>/backup/movement` | Data movement (`/settings`: node agent settings) |
+| `/c/<cluster>/backup/repositories`, `/server`, `/activity` | Repositories, the server, activity |
+
+## Limits
+
+- Velero does not record pauses: a schedule paused and resumed shows the
+  paused span as missed runs; a backup deleted by hand looks like a missed
+  run ("missed, or deleted since").
+- A snapshot restore completes before the data is back: a claim is filled
+  when a pod first mounts it. Cellar says so and never says "data is back".
+- "Inside this cluster" sees Services, nodes and Ingresses only: a store
+  behind a name the cluster does not list is "cannot tell" (an
+  administrator can say it with the annotation
+  `cellar.magesgate.com/location: inside|outside`).
+- Reading a backup's files needs cellar-admin and a location the browser
+  (publicUrl and CORS) or the server pod can reach.
+- The week clock draws in the browser's time zone; schedules without
+  `CRON_TZ=` run in the server's (UTC in Velero's image), and say so.
+- Velero learns new kinds every 5 minutes: right after KubeVirt or another
+  CRD is installed, a backup naming it ends partly failed.
+- The Backups section does not show on a VirtualMachine's page: Headlamp
+  0.46's custom resource page does not render plugin sections.
+- A bucket in this cluster's Ceph object store (Rook's ObjectBucketClaim)
+  is built and unit-tested, not yet run on a cluster with Rook.
+- The hooks admission policy needs Kubernetes 1.30 or newer; without it
+  the UI still keeps hooks to cellar-admin, and says that Kubernetes would
+  not stop them.
 
 ## Build
 

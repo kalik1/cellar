@@ -26,7 +26,7 @@ import { Method, METHOD_WORDS } from '../../model/volumes';
 import { buildWeekClock } from '../../model/weekClock';
 import { hrefFor, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
-import { DurationInput, Field, KeyValueInput, ListInput, RadioRows, TextInput } from '../../ui/form';
+import { DurationInput, Field, KeyValueInput, ListInput, RadioRows, Step, TextInput } from '../../ui/form';
 import { Action, Empty, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { bandButton } from '../../ui/tokens';
@@ -35,26 +35,6 @@ import { TTL_PRESETS } from '../backups/BackupForm';
 import { deletePlan, manageReason, newScheduleHref, pausePlan, scheduleLink } from './actions';
 import { CronInput } from './CronInput';
 import { WeekClockBand } from './WeekClock';
-
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  const t = useTokens();
-  return (
-    <Box component="section" aria-label={title} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '32px minmax(0, 1fr)' }, gap: 1.5 }}>
-      <Box
-        aria-hidden
-        sx={{ display: { xs: 'none', md: 'flex' }, width: 28, height: 28, borderRadius: '50%', alignItems: 'center', justifyContent: 'center', border: `1.5px solid ${t.rule}`, fontWeight: 700, fontSize: t.type.small, color: t.muted }}
-      >
-        {n}
-      </Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Box component="h2" sx={{ m: 0, mb: 1, fontSize: t.type.section, fontWeight: 600 }}>
-          {title}
-        </Box>
-        {children}
-      </Box>
-    </Box>
-  );
-}
 
 /** What a plan's tier gives, honestly: work lost, where the data is, restore speed, how long. */
 function TierFactsView({ tier, location, outside }: { tier: PlanTier; location: string; outside: boolean | null }) {

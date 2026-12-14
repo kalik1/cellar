@@ -28,33 +28,14 @@ import { Backup, Obj } from '../../model/types';
 import { Method, METHOD_MEANING, METHOD_WORDS, methodOf, planVolume } from '../../model/volumes';
 import { hrefFor, useNav, ViewProps } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
-import { DetailsSwitch, Field, KeyValueInput, ListInput, RadioRows, TextInput, YamlInput } from '../../ui/form';
+import { DetailsSwitch, Field, KeyValueInput, ListInput, RadioRows, Step, TextInput, YamlInput } from '../../ui/form';
 import { Action, LinkAction, Mono, Notice, Page, Panel } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
+import { BACKUP_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { BackupForm, hasHooks } from './BackupForm';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  const t = useTokens();
-  return (
-    <Box component="section" aria-label={title} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '32px minmax(0, 1fr)' }, gap: 1.5 }}>
-      <Box
-        aria-hidden
-        sx={{ display: { xs: 'none', md: 'flex' }, width: 28, height: 28, borderRadius: '50%', alignItems: 'center', justifyContent: 'center', border: `1.5px solid ${t.rule}`, fontWeight: 700, fontSize: t.type.small, color: t.muted }}
-      >
-        {n}
-      </Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Box component="h2" sx={{ m: 0, mb: 1, fontSize: t.type.section, fontWeight: 600 }}>
-          {title}
-        </Box>
-        {children}
-      </Box>
-    </Box>
-  );
-}
 
 /** The PVCs a choice covers (namespaces; labels: PVCs with those labels). */
 function pvcsIn(what: What, pvcs: Obj[], namespaces: Obj[]): Obj[] {
@@ -282,7 +263,7 @@ function FullForm({ backup, setBackup, onBack, fromSchedule }: { backup: Backup;
           onClick={create}
           reason={
             v.permissions.createBackup === false
-              ? 'Your role cannot create backups (cellar-operator)'
+              ? BACKUP_REASON
               : badName ?? (taken ? 'Choose another name' : problems.length ? 'Fix the problems first' : hasHooks(backup.spec?.hooks) && v.permissions.useHooks === false ? 'It has hooks, which your role cannot set (cellar-admin)' : null)
           }
         >

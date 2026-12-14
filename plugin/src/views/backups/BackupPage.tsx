@@ -30,6 +30,7 @@ import { backupHref, hrefFor, restoreFromHref, scheduleHref, useNav } from '../.
 import { Band, Empty, KV, LinkAction, Mono, Page, RLink } from '../../ui/kit';
 import { Glyph } from '../../ui/Mark';
 import { WHERE_TONE } from '../../ui/Place';
+import { RESTORE_REASON } from '../../ui/reasons';
 import { bandButton, STATE, tabular } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { artifactContext, deleteBackup, deleteReason, describeBackup, downloadContents, downloadLog, downloadYaml } from './actions';
@@ -136,7 +137,7 @@ function LabelBand({ b, holds }: { b: Backup; holds: { namespace: string; count:
       ? 'Only a completed backup can be restored from'
       : 'Wait until it completes'
     : v.permissions.createRestore === false
-    ? 'Your role cannot restore (cellar-admin: a restore can create any object in the cluster)'
+    ? RESTORE_REASON
     : null;
   const newer = v.backups.items.some(x => x.metadata.labels?.[LABELS.scheduleName] === schedule && backupTime(x) > backupTime(b) && isRestorable(x));
   const delReason = deleteReason(v, b);

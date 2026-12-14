@@ -140,7 +140,7 @@ export function VolumeTable() {
     },
   ];
   return (
-    <Panel title="Volumes" icon="mdi:database-outline" dense>
+    <Panel title="Volumes" dense>
       <Toolbar sx={{ gap: 1.5, py: 1.25 }}>
         <TextField select size="small" label="Namespace" value={ns} onChange={e => setNs(e.target.value)} sx={{ minWidth: 180 }} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
           <MenuItem value="">All</MenuItem>

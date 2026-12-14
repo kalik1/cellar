@@ -36,6 +36,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Empty, KV, LinkAction, Mono, Notice, Page, Panel, Progress, RLink, Toolbar } from '../../ui/kit';
 import { LogViewer } from '../../ui/LogViewer';
 import { Glyph, StateLabel } from '../../ui/Mark';
+import { RESTORE_REASON } from '../../ui/reasons';
 import { bandButton, STATE } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { artifactContext } from '../backups/actions';
@@ -168,7 +169,7 @@ function RestoreBand({ r, items, vols }: { r: Restore; items: RestoredItem[] | n
       actions={
         <>
           {b && (
-            <LinkAction to={hrefFor('restores', 'new', undefined, undefined, { backup: b.metadata.name })} icon="mdi:backup-restore" sx={bandButton(t)} reason={v.permissions.createRestore === false ? 'Your role cannot restore (cellar-admin)' : null}>
+            <LinkAction to={hrefFor('restores', 'new', undefined, undefined, { backup: b.metadata.name })} icon="mdi:backup-restore" sx={bandButton(t)} reason={v.permissions.createRestore === false ? RESTORE_REASON : null}>
               Restore again…
             </LinkAction>
           )}
@@ -440,8 +441,11 @@ function OperationsTab({ r }: { r: Restore }) {
       {readable && (
         <ArtifactGate state={ops} what="the item operations">
           {a => (
-            <Panel dense title="Operations" actions={<ViaNote a={a} />}>
+            <Panel dense title="Operations">
               <DataTable label="Item operations" rows={restoreOperations(a.json)} columns={cols} rowKey={x => x.id} />
+              <Box sx={{ px: 2, py: 1 }}>
+                <ViaNote a={a} />
+              </Box>
             </Panel>
           )}
         </ArtifactGate>

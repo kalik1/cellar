@@ -19,6 +19,7 @@ import { serverPod } from '../../api/artifacts';
 import { errorText, kget, ktext } from '../../api/client';
 import { readItems, useVelero } from '../../api/velero';
 import { CONFIGMAP_KEYS } from '../../model/coverage';
+import { dateTime, relative } from '../../model/format';
 import { FlagRow, flagRows, NODE_AGENT_FLAGS, SERVER_FLAGS } from '../../model/serverFlags';
 import { Obj } from '../../model/types';
 import { kubevirtPluginLoaded } from '../../model/vms';
@@ -55,7 +56,7 @@ export default function ServerView() {
         </Notice>
       )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 2, alignItems: 'start' }}>
-        <Panel title="Velero" icon="mdi:server-outline">
+        <Panel title="Velero">
           <KV
             labelWidth={200}
             rows={[
@@ -90,7 +91,7 @@ function Plugins() {
   const v = useVelero();
   const plugins = v.server.plugins;
   return (
-    <Panel title="Plugins" icon="mdi:puzzle-outline" dense>
+    <Panel title="Plugins" dense>
       {plugins.length ? (
         <DataTable
           label="Plugins"
@@ -150,7 +151,7 @@ function AskServer() {
     previewChange({
       title: 'Ask the Velero server for its version and plugins',
       op: 'create',
-      after: { apiVersion: 'velero.io/v1', kind: 'ServerStatusRequest', metadata: { name: '', generateName: 'cellar-', namespace: v.ns }, spec: {} },
+      after: { apiVersion: 'velero.io/v1', kind: 'ServerStatusRequest', metadata: { generateName: 'cellar-', namespace: v.ns } as Obj['metadata'], spec: {} },
       action: 'Ask the server',
       consequences: ['Velero answers in the request’s status within seconds, and deletes the request after a few minutes.'],
       onDone: created => created?.metadata?.name && poll(created.metadata.name),
@@ -160,7 +161,6 @@ function AskServer() {
   return (
     <Panel
       title="Ask the server"
-      icon="mdi:comment-question-outline"
       actions={
         <Action icon="mdi:send-outline" onClick={ask} reason={v.permissions.serverStatus === false ? 'Your role cannot ask the server (cellar-operator)' : null}>
           Ask the server
@@ -184,7 +184,7 @@ function AskServer() {
           labelWidth={200}
           rows={[
             ['Server version', ssr.status.serverVersion ?? '—'],
-            ['Asked', ssr.status.processedTimestamp ? new Date(ssr.status.processedTimestamp).toLocaleString() : '—'],
+            ['Asked', ssr.status.processedTimestamp ? `${dateTime(Date.parse(ssr.status.processedTimestamp), Date.now())} (${relative(Date.parse(ssr.status.processedTimestamp), Date.now())})` : '—'],
             ...[...kinds.entries()].sort().map(([k, names]) => [k, <Box key={k} component="span" sx={{ fontFamily: t.font.mono, fontSize: t.type.small }}>{names.join(', ')}</Box>] as [string, React.ReactNode]),
           ]}
         />
@@ -236,7 +236,6 @@ function Flags({ title, rows, owner, k4all }: { title: string; rows: FlagRow[]; 
   return (
     <Panel
       title={title}
-      icon="mdi:flag-outline"
       dense
       actions={
         <Action variant="text" onClick={() => setAll(!all)}>
@@ -265,7 +264,7 @@ function NamedConfigMaps() {
   ];
   const keys = (flag: string) => CONFIGMAP_KEYS.filter(k => k.configMap.includes(flag)).length;
   return (
-    <Panel title="ConfigMaps the flags name" icon="mdi:file-cog-outline" dense>
+    <Panel title="ConfigMaps the flags name" dense>
       <DataTable
         label="ConfigMaps the flags name"
         rows={rows}
@@ -320,7 +319,6 @@ function ServerLog() {
   return (
     <Panel
       title="Server log"
-      icon="mdi:text-box-outline"
       dense
       actions={
         <Action icon="mdi:refresh" onClick={load} reason={v.permissions.readServerLog === false ? 'Your role cannot read the server log (cellar-admin)' : busy ? 'Reading' : null}>

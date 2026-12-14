@@ -22,6 +22,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Empty, LinkAction, Mono, Page, Panel, Toolbar } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { WHERE_TONE } from '../../ui/Place';
+import { BACKUP_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 
 function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
@@ -109,10 +110,10 @@ export function BackupList({ query }: ViewProps) {
       subtitle="Every backup Velero keeps, newest first. A backup is a copy of what you chose (namespaces, apps, the whole cluster), from which a restore brings it back."
       actions={
         <>
-          <LinkAction to={newBackupHref({ mode: 'full' })} reason={canCreate ? null : 'Your role cannot create backups (cellar-operator)'}>
+          <LinkAction to={newBackupHref({ mode: 'full' })} reason={canCreate ? null : BACKUP_REASON}>
             Create backup
           </LinkAction>
-          <LinkAction to={newBackupHref()} variant="contained" icon="mdi:archive-arrow-down-outline" reason={canCreate ? null : 'Your role cannot create backups (cellar-operator)'}>
+          <LinkAction to={newBackupHref()} variant="contained" icon="mdi:archive-arrow-down-outline" reason={canCreate ? null : BACKUP_REASON}>
             Back up now
           </LinkAction>
         </>

@@ -16,6 +16,7 @@ import { hrefFor, View } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
 import { confirm } from '../../ui/dialogs';
 import { Mono } from '../../ui/kit';
+import { BACKUP_REASON } from '../../ui/reasons';
 import { hasHooks } from '../backups/BackupForm';
 
 /** A schedule's page; a schedule named like a route word ("new", "plan") always carries its tab. */
@@ -34,7 +35,7 @@ export const manageReason = (v: VeleroData) => (v.permissions.manageSchedules ==
 
 /** Why "Back up now" from this schedule cannot be used, or null. */
 export function backUpNowReason(v: VeleroData, s: Schedule): string | null {
-  if (v.permissions.createBackup === false) return 'Your role cannot create backups (cellar-operator)';
+  if (v.permissions.createBackup === false) return BACKUP_REASON;
   if (hasHooks(s.spec?.template?.hooks) && v.permissions.useHooks === false) return 'Its backups run hooks, which your role cannot set (cellar-admin)';
   if (s.status?.phase === 'FailedValidation') return 'Velero refuses this schedule: fix it first';
   return null;

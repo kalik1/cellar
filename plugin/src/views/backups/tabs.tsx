@@ -70,10 +70,12 @@ export function ContentsTab({ b, list, readable }: { b: Backup; list: ArtifactSt
               </TextField>
               <TextField size="small" label="Search" value={q} onChange={e => setQ(e.target.value)} inputProps={{ spellCheck: false }} />
               <Box sx={{ flex: 1 }} />
-              <ViaNote a={a} />
               <Box sx={{ fontSize: t.type.small, color: t.muted }}>{rows.length} items</Box>
             </Toolbar>
             <DataTable label="Resources in the backup" rows={shown} columns={cols} rowKey={r => `${r.gvk}/${r.namespace}/${r.name}`} initialSort={{ id: 'ns', dir: 'asc' }} empty={<Empty icon="mdi:package-variant" title="Nothing here" />} />
+            <Box sx={{ px: 2, py: 1 }}>
+              <ViaNote a={a} />
+            </Box>
           </Panel>
         );
       }}
@@ -299,8 +301,11 @@ export function OperationsTab({ b }: { b: Backup }) {
               { id: 'msg', header: 'Detail', sort: r => r.error ?? r.description ?? '', cell: r => <span title={r.error ?? r.description}>{r.error ?? r.description ?? ''}</span>, minWidth: 1100 },
             ];
             return (
-              <Panel dense title="Operations" actions={<ViaNote a={a} />}>
+              <Panel dense title="Operations">
                 <DataTable label="Item operations" rows={rows} columns={cols} rowKey={r => r.id} />
+                <Box sx={{ px: 2, py: 1 }}>
+                  <ViaNote a={a} />
+                </Box>
               </Panel>
             );
           }}

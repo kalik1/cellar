@@ -118,7 +118,7 @@ function Repositories() {
   ];
   return (
     <Page title="Repositories" subtitle="Where file copies and copied snapshots keep their data in a storage location: one Kopia repository per namespace and location. Maintenance frees the space of deleted backups.">
-      <Panel title="Repositories" icon="mdi:database-lock-outline" dense>
+      <Panel title="Repositories" dense>
         <DataTable
           label="Backup repositories"
           rows={repos}
@@ -144,7 +144,7 @@ function Repositories() {
 function ConfigPanel({ title, to, flag, name, cm, problems }: { title: string; to: string; flag: string; name?: string; cm?: Obj; problems: string[] }) {
   const t = useTokens();
   return (
-    <Panel title={title} icon="mdi:tune-variant" actions={<LinkAction to={to} icon="mdi:pencil-outline">{name ? 'Edit' : 'Prepare'}</LinkAction>}>
+    <Panel title={title} actions={<LinkAction to={to} icon="mdi:pencil-outline">{name ? 'Edit' : 'Prepare'}</LinkAction>}>
       <Box sx={{ fontSize: t.type.body, color: t.muted, mb: 1 }}>
         <FlagNote flag={flag} value={name} />
       </Box>

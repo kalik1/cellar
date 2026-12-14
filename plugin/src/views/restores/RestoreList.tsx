@@ -19,9 +19,9 @@ import { hrefFor } from '../../shell/nav';
 import { Column, DataTable } from '../../ui/DataTable';
 import { Empty, LinkAction, Mono, Page, Panel } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
+import { RESTORE_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { restoreLink } from './RestorePage';
-import { RESTORE_REASON } from './RestoreWizard';
 
 export function RestoreList() {
   const t = useTokens();

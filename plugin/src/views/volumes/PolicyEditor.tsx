@@ -454,7 +454,7 @@ function Preview({ doc, name, isGlobal, schedules }: { doc: PolicyDoc; name: str
   ];
   const namespaces = [...new Set(v.pvcs.items.map(p => p.metadata.namespace ?? ''))].sort();
   return (
-    <Panel title="What would happen to each volume" icon="mdi:eye-outline" dense>
+    <Panel title="What would happen to each volume" dense>
       <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', px: 2, py: 1.25, borderBottom: `1px solid ${t.rule}` }}>
         <TextField select size="small" label="For" value={as} onChange={e => setAs(e.target.value)} sx={{ minWidth: 300 }} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
           <MenuItem value="">A backup with the server&apos;s defaults ({METHOD_WORDS[methodOf(undefined, d)].toLowerCase()})</MenuItem>

@@ -33,6 +33,7 @@ import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink }
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { WHERE_TONE } from '../../ui/Place';
 import { BandToggle, RackView } from '../../ui/Rack';
+import { RESTORE_REASON } from '../../ui/reasons';
 import { bandButton, STATE } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { backUpNowReason, deleteSchedule, manageReason, pauseSchedule, planHref, resumeSchedule, scheduleLink } from './actions';
@@ -110,7 +111,7 @@ function ScheduleBand({ s, now }: { s: Schedule; now: number }) {
           >
             Back up now
           </LinkAction>
-          <LinkAction to={hrefFor('restores', 'new', undefined, undefined, { schedule: name })} icon="mdi:backup-restore" reason={!restoreFrom ? 'It has no completed backup yet (Velero takes the newest Completed one)' : v.permissions.createRestore === false ? 'Your role cannot restore (cellar-admin)' : null} sx={bandButton(t)}>
+          <LinkAction to={hrefFor('restores', 'new', undefined, undefined, { schedule: name })} icon="mdi:backup-restore" reason={!restoreFrom ? 'It has no completed backup yet (Velero takes the newest Completed one)' : v.permissions.createRestore === false ? RESTORE_REASON : null} sx={bandButton(t)}>
             Restore the latest…
           </LinkAction>
           {s.spec?.paused ? (

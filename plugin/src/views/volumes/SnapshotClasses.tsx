@@ -55,12 +55,12 @@ export function SnapshotClasses() {
   const reason = v.permissions.markSnapshotClasses === false ? MARK_ROLE : null;
   if (v.capabilities.snapshots === false)
     return (
-      <Panel title="Snapshot classes" icon="mdi:camera-outline">
+      <Panel title="Snapshot classes">
         <Box sx={{ fontSize: t.type.body, color: t.muted }}>This cluster has no snapshot API (VolumeSnapshot CRDs): no CSI snapshots, only File copy.</Box>
       </Panel>
     );
   return (
-    <Panel title="Snapshot classes" icon="mdi:camera-outline" dense>
+    <Panel title="Snapshot classes" dense>
       {v.snapshotClasses.forbidden ? (
         <Box sx={{ p: 2, fontSize: t.type.body, color: t.muted }}>Your role cannot list snapshot classes (cellar-viewer).</Box>
       ) : !classes.length && v.snapshotClasses.loaded ? (

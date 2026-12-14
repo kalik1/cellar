@@ -39,7 +39,8 @@ export function Page({
     <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, py: 2.5, maxWidth, mx: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
       {(title || actions) && (
         <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 2, flexWrap: 'wrap' }}>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+          {/* The text takes the row; on a narrow screen the actions go under it instead of squeezing it. */}
+          <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
             {title && (
               <Typography component="h1" sx={{ fontSize: t.type.title, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                 {title}

@@ -63,7 +63,7 @@ function VolumesHome() {
       )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 3fr) minmax(320px, 2fr)' }, gap: 2, alignItems: 'start' }}>
         <SnapshotClasses />
-        <Panel title="Where snapshots live" icon="mdi:map-marker-outline">
+        <Panel title="Where snapshots live">
           {noted.length ? (
             <Box component="dl" sx={{ m: 0, display: 'flex', flexDirection: 'column', gap: 1.25, fontSize: t.type.body }}>
               {noted.map(r => (

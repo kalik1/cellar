@@ -21,6 +21,7 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import React from 'react';
 import { readItems, useVelero } from '../../api/velero';
+import { dateTime } from '../../model/format';
 import { nameProblem } from '../../model/names';
 import {
   BackupPVC,
@@ -225,7 +226,7 @@ export function NodeAgentSettings() {
         </Box>
       </Panel>
       {value && nodes.length > 0 && (
-        <Panel title="What changes per node" icon="mdi:server-outline">
+        <Panel title="What changes per node">
           <Box component="table" sx={{ borderCollapse: 'collapse', fontSize: t.type.body, '& td, & th': { py: 0.5, pr: 3, textAlign: 'left' }, '& th': { color: t.muted, fontWeight: 600, fontSize: t.type.small } }}>
             <thead>
               <tr>
@@ -258,10 +259,10 @@ export function NodeAgentSettings() {
           {!read && <Box sx={{ mt: 1, fontSize: t.type.small, color: t.muted }}>&quot;Now&quot; is Velero&apos;s defaults: the node agents do not read this ConfigMap.</Box>}
         </Panel>
       )}
-      <Panel title="Restart node agents" icon="mdi:restart">
+      <Panel title="Restart node agents">
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
           <Box sx={{ flex: 1, minWidth: 260, fontSize: t.type.body, color: t.muted, maxWidth: '75ch' }}>
-            The node agents read their settings only when they start. After saving, restart them: Kubernetes replaces the pods node by node. {ds?.spec?.template?.metadata?.annotations?.[RESTARTED_AT] ? `Last restart asked ${new Date(ds.spec.template.metadata.annotations[RESTARTED_AT]).toLocaleString()}.` : ''}
+            The node agents read their settings only when they start. After saving, restart them: Kubernetes replaces the pods node by node. {ds?.spec?.template?.metadata?.annotations?.[RESTARTED_AT] ? `Last restart asked ${dateTime(Date.parse(ds.spec.template.metadata.annotations[RESTARTED_AT]), Date.now())}.` : ''}
           </Box>
           <Action
             icon="mdi:restart"
