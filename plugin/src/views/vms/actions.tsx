@@ -82,11 +82,11 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
       op: 'create',
       after: b,
       action: 'Back up now',
-      consequences: [...vmBackupHolds(plugin), `Volumes: ${METHOD_WORDS[method].toLowerCase()}. Kept for ${spanWords(ttl)}.`],
-      // Velero 1.19 resolves a policy kind with discovery by resource name only: the full name
-      // (virtualmachines.kubevirt.io) never resolves and is used as it is, which still matches the
-      // VMs, and logs a warning (seen live). A bare "virtualmachines" would resolve, but matches
-      // nothing when another API group also serves virtualmachines: the full name stays.
+      consequences: [...vmBackupHolds(plugin), plugin ? `Volumes: ${METHOD_WORDS[method].toLowerCase()}. Kept for ${spanWords(ttl)}.` : `Kept for ${spanWords(ttl)}.`],
+      // Velero 1.19 resolves a policy kind with discovery from the resource name alone
+      // (ResourceFor(GVR{Resource: kind}), pkg/backup/backup.go): the full name
+      // virtualmachines.kubevirt.io does not resolve, is used as it is and still picks the VM, with a
+      // warning (seen live, Velero 1.19.0). The full name stays: it names KubeVirt's API group.
       note: 'Velero adds one warning to each VM backup, "Cannot resolve kind via discovery, using as-is": expected, the policy names VirtualMachines by their full name and still picks the VM. Velero reads which kinds the cluster serves every 5 minutes: right after KubeVirt is installed, back up again a few minutes later.',
       until: { type: 'phase', kind: 'Backup', namespace: v.ns, name, done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'], missingMs: 60_000 },
     });
@@ -102,19 +102,25 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
           <Mono>{ns}</Mono>
           {plugin ? '; nothing else of the namespace.' : ": without Velero's KubeVirt plugin, not its disks or running instance."}
         </Box>
-        <RadioRows<Method>
-          name="vm-method"
-          label="How its disks are saved"
-          value={method}
-          onChange={setMethod}
-          choices={(['snapshot-and-copy', 'snapshot'] as Method[]).map(m => ({
-            value: m,
-            title: METHOD_WORDS[m],
-            text: METHOD_MEANING[m],
-            reason: m === 'snapshot-and-copy' && !agents ? 'No node agent runs: nothing can copy the snapshots out.' : !v.server.csiEnabled ? 'Velero runs without CSI snapshots (EnableCSI).' : null,
-          }))}
-        />
-        <Box sx={{ fontSize: t.type.small, color: t.muted }}>File copy is not offered: VM disks are often block volumes, which have no files to copy.</Box>
+        {plugin ? (
+          <>
+            <RadioRows<Method>
+              name="vm-method"
+              label="How its disks are saved"
+              value={method}
+              onChange={setMethod}
+              choices={(['snapshot-and-copy', 'snapshot'] as Method[]).map(m => ({
+                value: m,
+                title: METHOD_WORDS[m],
+                text: METHOD_MEANING[m],
+                reason: m === 'snapshot-and-copy' && !agents ? 'No node agent runs: nothing can copy the snapshots out.' : !v.server.csiEnabled ? 'Velero runs without CSI snapshots (EnableCSI).' : null,
+              }))}
+            />
+            <Box sx={{ fontSize: t.type.small, color: t.muted }}>File copy is not offered: VM disks are often block volumes, which have no files to copy.</Box>
+          </>
+        ) : (
+          <Box sx={{ fontSize: t.type.small, color: t.muted }}>No disk to save: without the plugin, the backup holds no volume of the VM.</Box>
+        )}
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <SelectInput value={location} onChange={setLocation} options={v.locations.items.map(l => ({ value: l.metadata.name, label: `${l.metadata.name}${l.spec?.default ? ' (default)' : ''}` }))} empty="Storage location" />
           <SelectInput

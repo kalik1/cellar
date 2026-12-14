@@ -94,7 +94,7 @@ function VmsHome() {
     ? 'No virtual machine in this cluster.'
     : `${recent === rows.length ? (rows.length === 1 ? 'The virtual machine has' : `All ${rows.length} virtual machines have`) : `${recent} of ${rows.length} virtual machines have`} a recovery point from the last 24 hours.`;
   const more = [
-    !plugin ? 'Velero has no KubeVirt plugin: backups miss the disks and the running instance of each VM.' : '',
+    !plugin ? 'Velero has no KubeVirt plugin: a backup made for one VM holds the VM object only, not its disks.' : '',
     noAgent ? `${noAgent === 1 ? 'One VM is' : `${noAgent} VMs are`} not frozen during snapshots: crash-consistent copies.` : '',
   ].filter(Boolean);
   return (
@@ -138,9 +138,10 @@ function VmsHome() {
       )}
       {!plugin && v.server.found && (
         <Notice tone="err" title="Velero runs without the KubeVirt plugin">
-          Without kubevirt-velero-plugin, a backup holds the VirtualMachine object but not the graph that makes it come back: its DataVolumes and their claims, the running
-          instance, the launcher pod; a restore re-imports or loses the disks. The plugin is an initContainer of the Velero Deployment (quay.io/kubevirt/kubevirt-velero-plugin),
-          added by whoever installed Velero; on k4all, with virtualization on.
+          Without kubevirt-velero-plugin, a backup made for one VM (Back up this VM) holds the VirtualMachine object only, not its disks. A backup of the whole namespace
+          holds the claims and their data, but not the plugin&apos;s handling of a VM&apos;s graph: its DataVolumes, the running instance and the launcher pod (a restore may
+          import a DataVolume again). The plugin is an initContainer of the Velero Deployment (quay.io/kubevirt/kubevirt-velero-plugin), added by whoever installed Velero; on
+          k4all, with virtualization on.
         </Notice>
       )}
       <VmTable rows={rows} now={now} />
@@ -325,7 +326,11 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
         </>
       }
     >
-      {!plugin && <Notice tone="err" title="Velero runs without the KubeVirt plugin">A backup of this VM would hold the VM object without its disks and running instance.</Notice>}
+      {!plugin && (
+        <Notice tone="err" title="Velero runs without the KubeVirt plugin">
+          Back up this VM would hold the VM object only, without its disks and running instance; a backup of its whole namespace holds its claims.
+        </Notice>
+      )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 2, alignItems: 'start' }}>
         <Panel title="Protection">
           <KV
