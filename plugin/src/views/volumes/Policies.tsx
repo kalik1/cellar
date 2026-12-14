@@ -12,10 +12,12 @@ import { readItems, useVelero } from '../../api/velero';
 import { parsePolicies, policySummary } from '../../model/policies';
 import { Obj } from '../../model/types';
 import { VM_LABEL } from '../../model/vms';
+import { ListProblem } from '../../shell/Gate';
 import { hrefFor, useNav } from '../../shell/nav';
 import { Column, DataTable } from '../../ui/DataTable';
 import { Empty, LinkAction, Mono, Panel } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
+import { CONFIGMAPS_ROLE } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { ADMIN, Footnote,useConfigMapRights  } from '../server/cm';
 import { FlagNote } from '../server/owner';
@@ -71,6 +73,8 @@ export function Policies() {
   const rows = usePolicyConfigMaps();
   const rights = useConfigMapRights();
   const globalName = v.server.configMaps.globalVolumePolicies;
+  // The ConfigMaps could not be read (the role): a policy is not "missing" then.
+  const unread = readItems(v.configMaps) === null;
   const cols: Column<PolicyCm>[] = [
     { id: 'name', header: 'ConfigMap', sort: r => `${r.global ? 0 : 1}${r.name}`, cell: r => <Mono>{r.name}</Mono>, width: 300 },
     {
@@ -78,7 +82,7 @@ export function Policies() {
       header: 'Velero',
       sort: r => (r.cm ? parsePolicies(r.cm, r.global).problems.length : 99),
       cell: r => {
-        if (!r.cm) return <StateLabel tone="err">Missing</StateLabel>;
+        if (!r.cm) return unread ? <StateLabel tone="idle">Cannot read</StateLabel> : <StateLabel tone="err">Missing</StateLabel>;
         const p = parsePolicies(r.cm, r.global);
         return p.problems.length ? <StateLabel tone="err" title={p.problems.join('\n')}>Refused: {p.problems[0]}</StateLabel> : <StateLabel tone={policySummary(p.doc) === 'No policy' ? 'idle' : 'ok'}>{policySummary(p.doc)}</StateLabel>;
       },
@@ -110,6 +114,7 @@ export function Policies() {
         </LinkAction>
       }
     >
+      <ListProblem list={v.configMaps} what="the ConfigMaps in Velero's namespace" role={CONFIGMAPS_ROLE} />
       <Footnote top={false} small={false}>
         A volume policy chooses, volume by volume, how a backup saves it (skip, snapshot, file copy) by its size, StorageClass, driver, labels. The first matching
         policy wins: a backup&apos;s own policy (its volume policy field) first, then the global one. <FlagNote flag="global-backup-volume-policies-configmap" value={globalName} />

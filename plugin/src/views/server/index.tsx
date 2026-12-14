@@ -31,6 +31,7 @@ import { DetailsSwitch } from '../../ui/form';
 import { Action, KV, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { LogViewer } from '../../ui/LogViewer';
 import { StateLabel } from '../../ui/Mark';
+import { CONFIGMAPS_ROLE } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { Footnote } from './cm';
 import { flagOwner, flagOwnerWords } from './owner';
@@ -279,7 +280,9 @@ function NamedConfigMaps() {
               !r.name ? (
                 <StateLabel tone="idle">Velero&apos;s defaults</StateLabel>
               ) : !cms ? (
-                '—'
+                <StateLabel tone="idle" title={v.configMaps.forbidden ? `Your role cannot read ConfigMaps here: ${CONFIGMAPS_ROLE}` : undefined}>
+                  {v.configMaps.forbidden ? 'Cannot read (your role)' : '—'}
+                </StateLabel>
               ) : cms.some(x => x.metadata.name === r.name) ? (
                 <StateLabel tone="ok">Exists</StateLabel>
               ) : (

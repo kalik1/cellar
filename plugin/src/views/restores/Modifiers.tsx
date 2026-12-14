@@ -17,7 +17,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import React from 'react';
-import { useVelero, VeleroData } from '../../api/velero';
+import { readItems, useVelero, VeleroData } from '../../api/velero';
 import {
   imageRule,
   isModifierConfigMap,
@@ -36,11 +36,13 @@ import {
 } from '../../model/modifiers';
 import { nameProblem } from '../../model/names';
 import { Obj } from '../../model/types';
+import { ListProblem } from '../../shell/Gate';
 import { hrefFor, useNav, ViewProps } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
 import { Field, FormSection, KeyValueInput, ListInput, RadioRows, TextInput, YamlInput } from '../../ui/form';
 import { Action, Empty, IconAction, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
+import { CONFIGMAPS_ROLE } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { deleteConfigMap, useNamedConfigMaps } from '../server/cm';
 
@@ -414,6 +416,8 @@ function ModifierList({ show }: { show: string | null }) {
   const v = useVelero();
   const mods = v.configMaps.items.filter(isModifierConfigMap).sort((a, b) => a.metadata.name.localeCompare(b.metadata.name));
   const def = v.server.configMaps.defaultResourceModifier;
+  // Not read (the role, an error): nothing is said missing.
+  const read = readItems(v.configMaps) !== null;
   React.useEffect(() => {
     if (show) document.getElementById(show)?.scrollIntoView({ block: 'start' });
   }, [show]);
@@ -428,7 +432,8 @@ function ModifierList({ show }: { show: string | null }) {
       }
     >
       <Panel title="Resource modifiers" dense>
-        {def && !v.configMaps.items.some(c => c.metadata.name === def) && (
+        <ListProblem list={v.configMaps} what="the ConfigMaps in Velero's namespace" role={CONFIGMAPS_ROLE} />
+        {read && def && !v.configMaps.items.some(c => c.metadata.name === def) && (
           <Box sx={{ p: 2, borderBottom: `1px solid ${t.rule}` }}>
             <StateLabel tone="idle">
               The server names <Mono>{def}</Mono> as its default modifiers; it does not exist, so restores run without default changes.
@@ -436,7 +441,7 @@ function ModifierList({ show }: { show: string | null }) {
             <RLink to={hrefFor('restores', 'modifiers', 'new', undefined, { name: def })}>Create it</RLink>
           </Box>
         )}
-        {!mods.length ? (
+        {!mods.length && read ? (
           <Empty icon="mdi:file-document-edit-outline" title="No resource modifiers">
             A restore can name a ConfigMap of rules that change objects before they are created.
           </Empty>
