@@ -6,10 +6,12 @@
 # release (k4all, as the component "cellar"):
 #
 #   cellar-cluster.yaml  the roles cellar-viewer, cellar-operator,
-#                        cellar-admin and cellar-admin-cluster
-#                        (distribution/rbac.yaml), all ClusterRoles: the
-#                        RoleBinding of cellar-admin in Velero's namespace is
-#                        the administrator's.
+#                        cellar-admin and cellar-admin-cluster, all
+#                        ClusterRoles, and the admission policy that keeps
+#                        backup hooks to cellar-admin, with its binding
+#                        (distribution/rbac.yaml): the RoleBinding of
+#                        cellar-admin in Velero's namespace is the
+#                        administrator's.
 #
 # src/distribution.test.ts checks that it holds no namespaced object.
 set -euo pipefail
