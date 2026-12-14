@@ -12,8 +12,9 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { ArtifactState, saveFile, useArtifact } from '../../api/artifacts';
 import { useNow } from '../../api/derived';
-import { useVelero } from '../../api/velero';
+import { readItems, useVelero } from '../../api/velero';
 import { problemCount, Problems, resourceListOf, ResourceRow, resourceRows, resultsOf, VolumeHow, VolumeRow, volumesFromDescribe, volumesFromInfos } from '../../model/artifacts';
+import { volumeCounts } from '../../model/durability';
 import { bytes, dateTime, percent, upperFirst } from '../../model/format';
 import { labelValue } from '../../model/names';
 import { isBackupFinal, transferPhase } from '../../model/phase';
@@ -142,6 +143,8 @@ export function VolumesTab({ b }: { b: Backup }) {
   const ctx = artifactContext(v, b);
   const infos = useArtifact(ctx, 'BackupVolumeInfos', name, readable);
   const st = b.status ?? {};
+  // A backup listed from its location has no DataUploads in this cluster: its status counts them.
+  const copied = volumeCounts(b, { dataUploads: readItems(v.dataUploads), podVolumeBackups: readItems(v.podVolumeBackups) }).copied;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Panel title="Volumes in this backup">
@@ -149,7 +152,7 @@ export function VolumesTab({ b }: { b: Backup }) {
           rows={[
             ['CSI snapshots', `${st.csiVolumeSnapshotsCompleted ?? 0} of ${st.csiVolumeSnapshotsAttempted ?? 0} taken`],
             ['Provider snapshots', `${st.volumeSnapshotsCompleted ?? 0} of ${st.volumeSnapshotsAttempted ?? 0} taken`],
-            ['Copied out (data mover)', `${ups.length}`],
+            ['Copied out (data mover)', ups.length || !copied ? `${ups.length}` : `${copied}, from its status: this cluster keeps no record of the transfers`],
             ['Copied as files', `${pvbs.length}`],
           ]}
         />

@@ -65,6 +65,20 @@ describe('volumeCounts and backupDurability', () => {
   it('estimates from the status when the lists are not readable', () => {
     const s = { ...b, status: { ...b.status, csiVolumeSnapshotsCompleted: 2 } };
     expect(volumeCounts(s, { dataUploads: null, podVolumeBackups: null })).toMatchObject({ copied: 2, snapshots: 0, estimated: true });
+    // Velero 1.19 writes no CSI snapshot counts for a backup with data movement: one item operation per volume moved.
+    const v119 = { ...b, status: { ...b.status, backupItemOperationsAttempted: 1, backupItemOperationsCompleted: 1 } };
+    expect(volumeCounts(v119, { dataUploads: null, podVolumeBackups: null })).toMatchObject({ copied: 1, snapshots: 0, estimated: true });
+  });
+
+  it('a backup listed from its location (no DataUpload in this cluster) still holds its moved volumes', () => {
+    // Velero's backup sync brings back the Backup and its PodVolumeBackups, not its DataUploads
+    // (a forgotten backup listed again, or another cluster's backups after a disaster).
+    const synced = { ...b, status: { ...b.status, backupItemOperationsAttempted: 1, backupItemOperationsCompleted: 1 } };
+    expect(volumeCounts(synced, { dataUploads: [], podVolumeBackups: [] })).toEqual({ copied: 1, files: 0, snapshots: 0, native: 0, estimated: true });
+    // With its DataUploads, they count, exactly.
+    expect(volumeCounts(synced, { dataUploads: [du], podVolumeBackups: [] })).toEqual({ copied: 1, files: 0, snapshots: 0, native: 0, estimated: false });
+    // A backup with data movement and no volume has no item operation: nothing copied.
+    expect(volumeCounts(b, { dataUploads: [], podVolumeBackups: [] })).toEqual({ copied: 0, files: 0, snapshots: 0, native: 0, estimated: false });
   });
 
   const out = locationPlace(location('aws'), net, 'velero');

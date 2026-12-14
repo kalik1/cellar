@@ -171,13 +171,18 @@ export function volumeCounts(b: Backup, src: VolumeSources): VolumeCounts {
   const st = b.status ?? {};
   const csi = st.csiVolumeSnapshotsCompleted ?? 0;
   const ups = src.dataUploads ? byBackup(src.dataUploads, name).length : null;
+  // Without its DataUploads, the status counts the moved volumes: Velero 1.19 writes no CSI
+  // snapshot counts for a backup with data movement, one item operation per volume moved. A
+  // backup listed from its location (Velero's sync: a forgotten backup listed again, another
+  // cluster's backups after a disaster) comes back with its PodVolumeBackups, not its DataUploads.
+  const fromStatus = moved && !ups ? Math.max(st.backupItemOperationsCompleted ?? 0, csi) : 0;
   return {
     // With data movement each snapshot is copied out (one DataUpload each), then deleted.
-    copied: ups ?? (moved ? csi : 0),
+    copied: ups || fromStatus,
     files: src.podVolumeBackups ? byBackup(src.podVolumeBackups, name).length : 0,
     snapshots: moved ? 0 : csi,
     native: st.volumeSnapshotsCompleted ?? 0,
-    estimated: !src.dataUploads || !src.podVolumeBackups,
+    estimated: !src.dataUploads || !src.podVolumeBackups || fromStatus > 0,
   };
 }
 
