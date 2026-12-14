@@ -23,7 +23,7 @@ import { BackupStorageLocation, Obj } from '../../model/types';
 import { hrefFor, View } from '../../shell/nav';
 import { ChangeStep, previewChange } from '../../ui/ChangeDialog';
 import { confirm, openDialog } from '../../ui/dialogs';
-import { Mono, Notice } from '../../ui/kit';
+import { Action, Mono, Notice } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
 import { serverSecrets, unsetDefault } from './save';
 
@@ -142,9 +142,19 @@ function CredentialsDialog({ v, l, onClose }: { v: VeleroData; l: BackupStorageL
         <Button onClick={onClose} color="inherit" sx={{ textTransform: 'none' }}>
           Cancel
         </Button>
-        <Button onClick={next} variant="contained" disabled={!ak.trim() || !sk.trim()} sx={{ textTransform: 'none' }}>
+        <Action
+          variant="contained"
+          onClick={next}
+          reason={
+            !pointAt && v.permissions.patchSecrets === false
+              ? `Your role cannot replace a key of the Secret ${secretName} (patch Secrets: cellar-admin)`
+              : !ak.trim() || !sk.trim()
+              ? 'Type both keys'
+              : null
+          }
+        >
           Review the change
-        </Button>
+        </Action>
       </DialogActions>
     </Dialog>
   );

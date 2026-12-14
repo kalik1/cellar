@@ -129,6 +129,8 @@ export interface Permissions {
   writeSecrets: boolean | null;
   /** Get a Secret by name in Velero's namespace: a Ceph bucket claim's keys, copied into Velero's credentials (never shown). */
   readSecrets: boolean | null;
+  /** Patch a Secret in Velero's namespace: replace one key of an existing credentials Secret (a merge patch, never a PUT). */
+  patchSecrets: boolean | null;
   /** Create Rook's ObjectBucketClaims in Velero's namespace (a location in this cluster's Ceph object store). */
   manageBucketClaims: boolean | null;
   /** Delete Backup objects: forget the backups of a deleted location (their data stays in the bucket). */
@@ -393,6 +395,7 @@ function usePermissions(ns: string): Permissions {
     manageSnapshotLocations: useCanState(a('create', 'velero.io', 'volumesnapshotlocations')),
     writeSecrets: useCanState(a('create', '', 'secrets')),
     readSecrets: useCanState(a('get', '', 'secrets')),
+    patchSecrets: useCanState(a('patch', '', 'secrets')),
     manageBucketClaims: useCanState(a('create', 'objectbucket.io', 'objectbucketclaims')),
     forgetBackups: useCanState(a('delete', 'velero.io', 'backups')),
     manageSchedules: useCanState(a('create', 'velero.io', 'schedules')),
