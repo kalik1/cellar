@@ -130,6 +130,16 @@ export function locationPlace(l: BackupStorageLocation | null | undefined, net: 
   };
 }
 
+/**
+ * Where a location being added will be. A bucket of this cluster's Ceph object store is inside it
+ * from the start: before its claim gives the address, the location has no endpoint, which would
+ * otherwise read as Amazon S3.
+ */
+export function addedLocationPlace(kind: 's3-compatible' | 'aws' | 'ceph', l: BackupStorageLocation, net: ClusterNet, veleroNs: string): LocationPlace {
+  if (kind === 'ceph' && !l.spec?.config?.s3Url) return { where: 'inside', reason: "a bucket of this cluster's Ceph object store" };
+  return locationPlace(l, net, veleroNs);
+}
+
 export const WHERE_WORDS: Record<Where, string> = {
   inside: 'Inside this cluster',
   outside: 'Outside this cluster',

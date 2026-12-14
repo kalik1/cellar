@@ -1,4 +1,4 @@
-import { backupDurability, hostOf, locationPlace, volumeCounts } from './durability';
+import { addedLocationPlace, backupDurability, hostOf, locationPlace, volumeCounts } from './durability';
 import { backup, location, obj } from './testing';
 
 const net = {
@@ -6,6 +6,17 @@ const net = {
   ingresses: [obj('Ingress', 's3-store', { metadata: { name: 's3-store', namespace: 'rook-ceph' }, spec: { rules: [{ host: 's3.192-168-1-10.nip.io' }, { host: '*.lab.example' }] } })],
   nodes: [obj('Node', 'node1', { status: { addresses: [{ type: 'InternalIP', address: '192.168.1.10' }] } })],
 };
+
+describe('addedLocationPlace', () => {
+  it("a bucket of this cluster's Ceph object store is inside before its claim gives the address", () => {
+    expect(addedLocationPlace('ceph', location('x', { provider: 'aws' }), net, 'velero')).toEqual({ where: 'inside', reason: "a bucket of this cluster's Ceph object store" });
+  });
+
+  it('once the claim gives the address, or for another store, it is where the address says', () => {
+    expect(addedLocationPlace('ceph', location('x', { s3Url: 'http://minio.minio.svc:9000' }), net, 'velero').reason).toBe('the Service minio/minio of this cluster');
+    expect(addedLocationPlace('aws', location('x', { provider: 'aws' }), net, 'velero').where).toBe('outside');
+  });
+});
 
 describe('locationPlace', () => {
   const where = (s3Url?: string, provider = 'aws') => locationPlace(location('x', { s3Url, provider }), net, 'velero').where;

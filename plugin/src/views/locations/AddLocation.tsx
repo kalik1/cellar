@@ -25,7 +25,7 @@ import React from 'react';
 import { kget } from '../../api/client';
 import { useApiGroupServed } from '../../api/discovery';
 import { useVelero } from '../../api/velero';
-import { locationPlace, WHERE_MEANING, WHERE_WORDS } from '../../model/durability';
+import { addedLocationPlace, WHERE_MEANING, WHERE_WORDS } from '../../model/durability';
 import { bucketClaim, fromBucketClaim, isBucketClass, Kind, locationProblems, newLocation } from '../../model/locationSpec';
 import { BackupStorageLocation, Obj } from '../../model/types';
 import { hrefFor, useNav } from '../../shell/nav';
@@ -185,7 +185,7 @@ export function AddLocation() {
   };
   const current = step === 'full' && draft ? draft : built();
   const net = { services: v.services.items, ingresses: v.ingresses.items, nodes: v.nodes.items };
-  const place = locationPlace(current, net, v.ns);
+  const place = addedLocationPlace(s.kind, current, net, v.ns);
   const problems = locationProblems(current, v.locations.items.map(l => l.metadata.name), v.locations.items);
   const problem = (f: string) => problems.find(p => p.field === f)?.text ?? null;
   const keysOk = (typed.accessKeyId.trim() && typed.secretAccessKey.trim()) || s.kind === 'ceph';
