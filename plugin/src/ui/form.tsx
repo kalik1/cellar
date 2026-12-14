@@ -251,13 +251,26 @@ export function KeyValueInput({ value, onChange, keyLabel = 'Key', valueLabel = 
   );
 }
 
-/** A YAML value (a subtree of the object); invalid YAML is reported and not applied. */
+/**
+ * A YAML value (a subtree of the object); invalid YAML is reported and not
+ * applied. What the user types stays as typed (comments, spacing, a key
+ * still without its value): the draft is replaced only when the value
+ * changes from outside, not when the parent hands back what this input
+ * just emitted, normalised or not.
+ */
 export function YamlInput({ value, onChange, id, rows = 8, label, disabled }: { value: unknown; onChange: (v: unknown) => void; id?: string; rows?: number; label: string; disabled?: boolean }) {
   const t = useTokens();
   const text = React.useMemo(() => (value === undefined ? '' : yaml.dump(value, { lineWidth: 120, noRefs: true })), [value]);
   const [draft, setDraft] = React.useState(text);
   const [err, setErr] = React.useState<string | null>(null);
-  React.useEffect(() => setDraft(text), [text]);
+  // Set by a keystroke, for the one commit it causes: the value that commit brings is the parent's answer to it.
+  const own = React.useRef(false);
+  React.useEffect(() => {
+    if (!own.current) setDraft(text);
+  }, [text]);
+  React.useEffect(() => {
+    own.current = false;
+  });
   return (
     <Box>
       <TextField
@@ -272,6 +285,7 @@ export function YamlInput({ value, onChange, id, rows = 8, label, disabled }: { 
           try {
             const v = e.target.value.trim() ? yaml.load(e.target.value) : undefined;
             setErr(null);
+            own.current = true;
             onChange(v === null ? undefined : v);
           } catch (x) {
             setErr((x as Error).message.split('\n')[0]);
