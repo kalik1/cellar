@@ -136,7 +136,7 @@ function LabelBand({ b, holds }: { b: Backup; holds: { namespace: string; count:
       ? 'Only a completed backup can be restored from'
       : 'Wait until it completes'
     : v.permissions.createRestore === false
-    ? 'Your role cannot create restores (cellar-operator)'
+    ? 'Your role cannot restore (cellar-admin: a restore can create any object in the cluster)'
     : null;
   const newer = v.backups.items.some(x => x.metadata.labels?.[LABELS.scheduleName] === schedule && backupTime(x) > backupTime(b) && isRestorable(x));
   const delReason = deleteReason(v, b);

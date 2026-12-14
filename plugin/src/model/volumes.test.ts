@@ -55,6 +55,11 @@ describe('planVolume', () => {
     expect(planVolume(pvc('data', { mode: 'Block' }), 'file-copy', world({ pods: [pod] }))).toMatchObject({ ready: false });
   });
 
+  it('file copy skips hostPath volumes (dev cluster: local-path)', () => {
+    const pod = obj('Pod', 'web', { metadata: { name: 'web', namespace: 'shop' }, spec: { volumes: [{ name: 'd', persistentVolumeClaim: { claimName: 'local' } }] }, status: { phase: 'Running' } });
+    expect(planVolume(pvc('local'), 'file-copy', world({ pods: [pod] }))).toMatchObject({ ready: false, problem: expect.stringMatching(/hostPath/) });
+  });
+
   it('a pod opting a volume in to file copy wins over snapshots', () => {
     const pod = obj('Pod', 'web', {
       metadata: { name: 'web', namespace: 'shop', annotations: { 'backup.velero.io/backup-volumes': 'd' } },

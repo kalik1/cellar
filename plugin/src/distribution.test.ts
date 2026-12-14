@@ -101,9 +101,14 @@ describe('cellar-operator', () => {
     expect(verbs('cellar-operator', 'velero.io', 'backups')).toEqual(expect.arrayContaining(READ));
   });
 
-  it('creates Backups, Restores, DeleteBackupRequests, DownloadRequests and ServerStatusRequests', () => {
-    for (const k of ['backups', 'restores', 'deletebackuprequests', 'downloadrequests', 'serverstatusrequests']) expect(verbs('cellar-operator', 'velero.io', k), k).toContain('create');
-    expect(verbs('cellar-operator', 'velero.io', 'downloadrequests')).toEqual(['create', 'get']);
+  it('backs up: creates Backups and ServerStatusRequests', () => {
+    expect(verbs('cellar-operator', 'velero.io', 'backups')).toContain('create');
+    expect(verbs('cellar-operator', 'velero.io', 'serverstatusrequests')).toEqual(expect.arrayContaining(['create', 'get']));
+  });
+
+  it('reads nothing a backup holds and restores nothing: those are cluster-admin-equivalent', () => {
+    for (const k of ['restores', 'downloadrequests', 'deletebackuprequests']) expect(verbs('cellar-operator', 'velero.io', k).filter(v => !READ.includes(v)), k).toEqual([]);
+    expect(verbs('cellar-operator', 'velero.io', 'downloadrequests')).toEqual([]);
   });
 
   it('manages no location, schedule or ConfigMap, and cannot exec', () => {
@@ -114,6 +119,12 @@ describe('cellar-operator', () => {
 });
 
 describe('cellar-admin and cellar-admin-cluster', () => {
+  it('cellar-admin restores, reads backup files and deletes backups', () => {
+    expect(verbs('cellar-admin', 'velero.io', 'restores')).toEqual(['create', 'delete']);
+    expect(verbs('cellar-admin', 'velero.io', 'downloadrequests')).toEqual(['create', 'get']);
+    expect(verbs('cellar-admin', 'velero.io', 'deletebackuprequests')).toEqual(['create']);
+  });
+
   it('cellar-admin manages locations, schedules and the ConfigMaps Velero reads', () => {
     for (const k of ['backupstoragelocations', 'volumesnapshotlocations', 'schedules']) expect(verbs('cellar-admin', 'velero.io', k), k).toEqual(['create', 'delete', 'patch', 'update']);
     expect(verbs('cellar-admin', '', 'configmaps')).toEqual(['create', 'delete', 'patch', 'update']);

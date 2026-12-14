@@ -144,6 +144,9 @@ export function planVolume(pvc: Obj, asked: Method, w: VolumeWorld): VolumePlan 
   const fileCopy = optedIn || (asked === 'file-copy' && !excluded);
   if (fileCopy) {
     if (!w.nodeAgents) return { method: 'file-copy', ready: false, problem: 'No node agent runs: nothing can copy the files.', fix: 'Turn on the node agent of Velero.' };
+    const pv = w.pvs.find(p => p.metadata.name === pvc.spec?.volumeName);
+    if (pv?.spec?.hostPath)
+      return { method: 'file-copy', ready: false, problem: 'A hostPath volume: Velero skips it in a file copy (the backup still completes, with a warning).', fix: 'Use a CSI StorageClass for it.' };
     if (pvc.spec?.volumeMode === 'Block') return { method: 'file-copy', ready: false, problem: 'A Block volume has no files to copy.', fix: 'Use Snapshot and copy for this volume.' };
     if (users && !users.length) return { method: 'file-copy', ready: false, problem: 'No running pod mounts it: file copy only sees mounted volumes.', fix: 'Start a pod that mounts it, or use a snapshot.' };
     return { method: 'file-copy', ready: true };

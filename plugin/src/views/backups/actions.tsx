@@ -35,10 +35,11 @@ export function artifactContext(v: VeleroData, b: Backup): ArtifactContext {
 
 /** Why "Delete backup" cannot be used, or null. */
 export function deleteReason(v: VeleroData, b: Backup): string | null {
-  if (v.permissions.deleteBackup === false) return 'Your role cannot delete backups (cellar-operator)';
+  if (v.permissions.deleteBackup === false) return 'Your role cannot delete backups (cellar-admin)';
   if (b.status?.phase === 'Deleting' || b.metadata.deletionTimestamp) return 'Velero is deleting it already';
   const loc = v.locations.items.find(l => l.metadata.name === b.spec?.storageLocation);
   if (loc?.spec?.accessMode === 'ReadOnly') return `Its location ${loc.metadata.name} is read-only: Velero refuses to delete backups there`;
+  if (loc?.status?.phase === 'Unavailable') return `Its location ${loc.metadata.name} is unavailable: Velero cannot delete the backup until it is reachable`;
   return null;
 }
 
@@ -62,7 +63,7 @@ export function deleteBackup(v: VeleroData, b: Backup, counts: VolumeCounts, new
   if (counts.snapshots + counts.native) consequences.push(`Its ${counts.snapshots + counts.native} volume ${counts.snapshots + counts.native === 1 ? 'snapshot is' : 'snapshots are'} deleted from the storage system.`);
   if (counts.copied + counts.files)
     consequences.push('Its copied volume data is released from the repository; the space comes back after the next repository maintenance.');
-  if (restores) consequences.push(`${restores} ${restores === 1 ? 'restore was' : 'restores were'} made from it: they stay listed, and cannot be run again.`);
+  if (restores) consequences.push(`${restores} ${restores === 1 ? 'restore was' : 'restores were'} made from it: Velero deletes ${restores === 1 ? 'its record' : 'their records'} too (what they restored stays).`);
   if (b.metadata.labels?.[LABELS.scheduleName] && !newerOfSchedule) consequences.push(`It is the newest backup of ${b.metadata.labels[LABELS.scheduleName]}: until its next run there is no newer one.`);
   consequences.push('This cannot be undone.');
   return previewChange({
@@ -154,7 +155,7 @@ export async function describeBackup(v: VeleroData, b: Backup) {
   const text = await runTask({ title: `Describe ${name}`, target: { kind: 'Backup', namespace: v.ns, name } }, async () => {
     const pod = await serverPod(v.ns);
     if (!pod) throw new Error(`No running Velero server pod in ${v.ns}`);
-    const r = await execVelero(v.ns, pod.metadata.name, ['backup', 'describe', name, '--details', '--features=EnableCSI']);
+    const r = await execVelero(v.ns, pod.metadata.name, ['backup', 'describe', name, '--details', '--colorized=false', '--features=EnableCSI']);
     if (r.code !== 0) throw new Error(stripAnsi(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ') || 'The Velero CLI failed');
     return stripAnsi(r.stdout);
   }, () => 'Done');

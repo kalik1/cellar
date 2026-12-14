@@ -175,8 +175,13 @@ export function plan(ctx: ArtifactContext): { order: Transport[]; denied: { via:
   const bad = failed.get(key(ctx));
   if (bad) order = [...order.filter(t => !bad.has(t)), ...order.filter(t => bad.has(t))];
   const denied: { via: 'role'; text: string }[] = [];
-  if (!ctx.can.download) denied.push({ via: 'role', text: 'Downloading through the storage location needs the right to create DownloadRequests (cellar-operator).' });
-  if (!ctx.can.exec) denied.push({ via: 'role', text: "Running the Velero CLI in the server pod needs exec in Velero's namespace (cellar-admin)." });
+  if (!ctx.can.download && !ctx.can.exec)
+    denied.push({
+      via: 'role',
+      text: "Reading a backup's files needs the cellar-admin role: they are read through Velero downloads (or its CLI in the server pod), which also give access to what a backup holds, Secrets included.",
+    });
+  else if (!ctx.can.download) denied.push({ via: 'role', text: 'Downloading through the storage location needs the right to create DownloadRequests (cellar-admin).' });
+  else if (!ctx.can.exec) denied.push({ via: 'role', text: "Running the Velero CLI in the server pod needs exec in Velero's namespace (cellar-admin)." });
   return { order, denied };
 }
 

@@ -9,13 +9,15 @@
  *   (publicUrl when the location has one, else s3Url); the browser fetches
  *   it. Works when that address is reachable from the browser and the
  *   store allows Headlamp's origin (CORS). Every file but the contents is
- *   gzip (DecompressionStream). Needs cellar-operator.
+ *   gzip (DecompressionStream).
  * - exec: the Velero CLI in the server pod (`/velero backup logs`,
  *   `describe --details -o json`), which fetches the same signed URL from
  *   inside the cluster. Works when the pod reaches that address (an
  *   in-cluster s3Url without publicUrl); a publicUrl only the browser
- *   reaches breaks it. Needs exec in Velero's namespace (cellar-admin,
- *   cluster-admin-equivalent). No item operations, no contents.
+ *   reaches breaks it. Needs exec in Velero's namespace. No item
+ *   operations, no contents.
+ * Both are cellar-admin: a DownloadRequest can fetch a backup's contents,
+ * Secrets included, and exec runs as Velero's cluster-admin account.
  * So the location decides the order: an address only the cluster knows
  * (a Service name) → exec first; else download first, exec as fallback.
  */
@@ -68,10 +70,10 @@ export function execArgs(kind: DownloadTargetKind, name: string): string[] | nul
     case 'BackupResults':
     case 'BackupResourceList':
     case 'BackupVolumeInfos':
-      return ['backup', 'describe', name, '--details', '-o', 'json', '--features=EnableCSI'];
+      return ['backup', 'describe', name, '--details', '-o', 'json', '--colorized=false', '--features=EnableCSI'];
     case 'RestoreResults':
     case 'RestoreResourceList':
-      return ['restore', 'describe', name, '--details', '-o', 'json', '--features=EnableCSI'];
+      return ['restore', 'describe', name, '--details', '-o', 'json', '--colorized=false', '--features=EnableCSI'];
     default:
       return null;
   }

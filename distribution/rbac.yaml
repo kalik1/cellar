@@ -1,5 +1,15 @@
 # Roles for Cellar users other than cluster-admin.
 #
+# Two Velero rights are cluster-admin-equivalent, and the roles are cut
+# around them (decided on the dev cluster, ai/velero/devlab README):
+# - a DownloadRequest of kind BackupContents returns the whole backup
+#   tarball, every backed-up Secret included, and RBAC cannot restrict a
+#   DownloadRequest by kind: whoever creates DownloadRequests (logs,
+#   results, contents) reads those Secrets;
+# - a Restore makes Velero's server, whose service account is
+#   cluster-admin, create any object in any namespace.
+# Exec in the server pod runs as that service account too.
+#
 #   cellar-viewer         sees every Velero object Cellar shows (backups,
 #                         schedules, restores, storage locations, snapshot
 #                         locations, repositories, data movement, delete
@@ -10,31 +20,24 @@
 #                         Ingresses (to tell whether a storage location is
 #                         inside this cluster), ConfigMaps (the policies and
 #                         settings Velero reads), virtual machines.
-#                         Never Secrets, and never DownloadRequests: their
-#                         status holds a presigned URL to a backup's files,
-#                         which include the Secrets it saved.
-#   cellar-operator       + backs up and restores: creates Backups, Restores,
-#                         DeleteBackupRequests (deleting a backup and its
-#                         data), DownloadRequests (logs, results and contents
-#                         of backups and restores) and ServerStatusRequests
-#                         (the server's version and plugins). A backup holds
-#                         the Secrets of the namespaces it saved, and a
-#                         restore can put them in another namespace: give
-#                         this role to people who may read those Secrets.
+#                         Never Secrets, never DownloadRequests (their status
+#                         holds a presigned URL to a backup's files).
+#   cellar-operator       + a backup operator: creates Backups ("back up
+#                         now", from a schedule too) and ServerStatusRequests
+#                         (the server's version and plugins). Nothing that
+#                         reads what a backup holds, and no restore.
 #   cellar-admin          (bind with a RoleBinding in Velero's namespace,
-#                         together with cellar-operator) + manages Velero:
-#                         storage locations and snapshot locations and their
-#                         credential Secrets (written, never read back),
-#                         Schedules, the ConfigMaps Velero reads (volume
-#                         policies, resource modifiers, node agent and
-#                         repository settings), repositories, cancelling
-#                         transfers, restarting node agents, deleting restore
-#                         records, the server's log, and commands in the
-#                         Velero server pod (pods/exec) to read logs and
-#                         results when the browser cannot reach the storage
-#                         location. Exec there runs as Velero's service
-#                         account, which is cluster-admin by default: this is
-#                         a cluster administrator's role.
+#                         together with cellar-operator) + Restores, reading
+#                         logs, results and contents (DownloadRequests, and
+#                         the Velero CLI in the server pod through
+#                         pods/exec), deleting backups (DeleteBackupRequests),
+#                         storage and snapshot locations and their credential
+#                         Secrets (written, never read back), Schedules, the
+#                         ConfigMaps Velero reads (volume policies, resource
+#                         modifiers, node agent and repository settings),
+#                         repositories, cancelling transfers, restarting node
+#                         agents, deleting restore records, the server's
+#                         log. This is a cluster administrator's role.
 #   cellar-admin-cluster  (bind with a ClusterRoleBinding) + marks
 #                         VolumeSnapshotClasses for Velero (the label
 #                         velero.io/csi-volumesnapshot-class): snapshot
@@ -108,11 +111,11 @@ metadata:
   labels: {cellar.magesgate.com/part: operator}
 rules:
   - apiGroups: [velero.io]
-    resources: [backups, restores, deletebackuprequests]
+    resources: [backups]
     verbs: [create]
-  # Created by Cellar and read back by name: the presigned URL, the server's answer.
+  # Created by Cellar and read back by name: the server's version and plugins.
   - apiGroups: [velero.io]
-    resources: [downloadrequests, serverstatusrequests]
+    resources: [serverstatusrequests]
     verbs: [create, get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -132,9 +135,17 @@ rules:
   - apiGroups: [velero.io]
     resources: [datauploads, datadownloads, podvolumebackups, podvolumerestores]
     verbs: [patch]
+  # Restores (Velero's cluster-admin service account creates what they hold), deleting backups.
   - apiGroups: [velero.io]
     resources: [restores]
-    verbs: [delete]
+    verbs: [create, delete]
+  - apiGroups: [velero.io]
+    resources: [deletebackuprequests]
+    verbs: [create]
+  # Logs, results and contents (BackupContents holds every backed-up Secret); read back by name: the presigned URL.
+  - apiGroups: [velero.io]
+    resources: [downloadrequests]
+    verbs: [create, get]
   # Credentials of storage locations: written by Cellar, never read back.
   - apiGroups: ['']
     resources: [secrets]
