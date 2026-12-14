@@ -29,3 +29,19 @@ export function vmExcludedNote(excluded: 'object' | 'namespace'): string {
     ? 'Its schedules no longer protect it; remove the label to back it up again. Backups made while the label was set leave the namespace out and are not counted here; the older ones still hold it.'
     : 'Its schedules no longer protect it; remove the label to back it up again. A backup made while the label was set does not hold it, and Cellar cannot tell which ones those are: restore from one made before the label.';
 }
+
+/** Why Back up is off for an object Velero leaves out: the label, and where it is set. */
+export function excludedReason(excluded: 'object' | 'namespace', thing: string, ns: string): string {
+  return `Velero leaves this ${thing} out of every new backup: ${EXCLUDE_LABEL} is set ${excludeWhere(excluded, thing, ns)}`;
+}
+
+/**
+ * Why Back up this VM is off, or null: the role first, then Velero leaving
+ * the VM out. With the label on the VM the backup would complete without
+ * it; on its namespace Velero refuses a backup that names it
+ * (FailedValidation: the namespace is both included and excluded).
+ */
+export function backUpVmReason(canCreate: boolean | null | undefined, excluded: 'object' | 'namespace' | null, ns: string): string | null {
+  if (canCreate === false) return BACKUP_REASON;
+  return excluded ? excludedReason(excluded, 'VM', ns) : null;
+}

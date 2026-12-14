@@ -32,7 +32,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
-import { BACKUP_REASON, EXCLUDE_LABEL, excludeWhere, RESTORE_REASON, vmExcludedNote } from '../../ui/reasons';
+import { backUpVmReason, EXCLUDE_LABEL, excludeWhere, RESTORE_REASON, vmExcludedNote } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from '../overview/useWindow';
 import { backUpVm, restoreVm } from './actions';
@@ -287,7 +287,7 @@ function VmTable({ rows, now }: { rows: VmRow[]; now: number }) {
       header: '',
       align: 'right',
       cell: r => (
-        <Action variant="text" onClick={() => backUpVm(v, r.vm)} reason={v.permissions.createBackup === false ? BACKUP_REASON : null}>
+        <Action variant="text" onClick={() => backUpVm(v, r.vm)} reason={backUpVmReason(v.permissions.createBackup, r.excluded, r.vm.metadata.namespace ?? '')}>
           Back up
         </Action>
       ),
@@ -354,7 +354,7 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
           <Action icon="mdi:backup-restore" onClick={() => restoreVm(v, r)} reason={v.permissions.createRestore === false ? RESTORE_REASON : !r.backups.length ? 'No recovery point holds it' : null}>
             Restore this VM…
           </Action>
-          <Action variant="contained" icon="mdi:archive-arrow-down-outline" onClick={() => backUpVm(v, r.vm)} reason={v.permissions.createBackup === false ? BACKUP_REASON : null}>
+          <Action variant="contained" icon="mdi:archive-arrow-down-outline" onClick={() => backUpVm(v, r.vm)} reason={backUpVmReason(v.permissions.createBackup, r.excluded, ns)}>
             Back up this VM
           </Action>
         </>

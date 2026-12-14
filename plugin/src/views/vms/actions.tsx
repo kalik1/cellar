@@ -27,6 +27,7 @@ import { relative, spanWords, toGoDuration } from '../../model/format';
 import { suggestName } from '../../model/names';
 import { isRestorable } from '../../model/phase';
 import { backupTime } from '../../model/runs';
+import { excludedBy } from '../../model/scope';
 import { Backup, Obj } from '../../model/types';
 import { kubevirtPluginLoaded, vmBackup, vmBackupHolds, vmMethodChoices, vmPolicyConfigMap, vmPolicyName, vmRestore, VmRow } from '../../model/vms';
 import { Method, METHOD_MEANING, METHOD_WORDS, methodSpec } from '../../model/volumes';
@@ -35,6 +36,7 @@ import { previewChange } from '../../ui/ChangeDialog';
 import { openDialog } from '../../ui/dialogs';
 import { RadioRows, SelectInput, TextInput } from '../../ui/form';
 import { Action, LinkAction, Mono, Notice } from '../../ui/kit';
+import { excludedReason } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 
 /* ------------------------------------------------------------- back up */
@@ -58,6 +60,11 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
   const [location, setLocation] = React.useState<string | undefined>(v.defaultLocation?.metadata.name ?? v.locations.items[0]?.metadata.name);
   const [ttl, setTtl] = React.useState(v.server.defaults.backupTTLms);
   const ns = vm.metadata.namespace ?? '';
+  // Velero leaves the VM out (its label, or its namespace's, as they are now): Review stays off. Without the
+  // plugin the namespace backup would hold its claims but not the VM, or be refused when the namespace is labelled.
+  const liveVm = v.vms.items.find(x => x.metadata.namespace === ns && x.metadata.name === vm.metadata.name) ?? vm;
+  const excluded = excludedBy(liveVm, v.namespaces.items.find(n => n.metadata.name === ns));
+  const excludedWhy = excluded ? excludedReason(excluded, 'VM', ns) : null;
   const policyName = vmPolicyName(ns, vm.metadata.name);
   const want = vmPolicyConfigMap(vm, v.ns);
   const existing = cms.find(c => c.metadata.name === policyName) ?? null;
@@ -142,6 +149,7 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
             options={[...KEEP_CHOICES, ...(KEEP_CHOICES.some(k => k.ms === ttl) ? [] : [{ ms: ttl, words: spanWords(ttl) }])].map(k => ({ value: String(k.ms), label: `Keep ${k.words}` }))}
           />
         </Box>
+        {excludedWhy && <Notice tone="warn">{excludedWhy}.</Notice>}
         {plugin && !hasPolicy && (
           <Notice tone="idle">
             First Cellar creates the policy that picks this VM (<Mono>{policyName}</Mono>); you see both changes before they are made.
@@ -152,7 +160,7 @@ function BackUpDialog({ v: opened, vm, close }: { v: VeleroData; vm: Obj; close:
         <Button onClick={close} color="inherit" sx={{ textTransform: 'none' }}>
           Cancel
         </Button>
-        <Action variant="contained" onClick={go} reason={!location ? 'Choose a storage location' : methodReason}>
+        <Action variant="contained" onClick={go} reason={excludedWhy ?? (!location ? 'Choose a storage location' : methodReason)}>
           Review
         </Action>
       </DialogActions>
