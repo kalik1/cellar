@@ -23,7 +23,7 @@ import { WHERE_MEANING, WHERE_WORDS } from '../../model/durability';
 import { parseGoDuration, spanWords, toGoDuration } from '../../model/format';
 import { nameProblem, suggestName } from '../../model/names';
 import { locationPhase } from '../../model/phase';
-import { coverage } from '../../model/scope';
+import { coverage, scopeWords } from '../../model/scope';
 import { Backup, Obj } from '../../model/types';
 import { Method, METHOD_MEANING, METHOD_WORDS, methodOf, planVolume } from '../../model/volumes';
 import { hrefFor, useNav, ViewProps } from '../../shell/nav';
@@ -229,7 +229,7 @@ function FullForm({ backup, setBackup, onBack, fromSchedule }: { backup: Backup;
       after: obj,
       action: 'Back up now',
       consequences: [
-        `Velero saves ${obj.spec?.includedNamespaces?.length && !obj.spec.includedNamespaces.includes('*') ? `namespaces ${obj.spec.includedNamespaces.join(', ')}` : 'every namespace'} to ${obj.spec?.storageLocation ?? 'the default location'}.`,
+        `Velero saves ${scopeWords(obj.spec)} to ${obj.spec?.storageLocation ?? 'the default location'}.`,
         `Volumes: ${METHOD_WORDS[m].toLowerCase()}.`,
         `It is kept for ${spanWords(parseGoDuration(obj.spec?.ttl) ?? v.server.defaults.backupTTLms)}, then deleted with its data.`,
       ],

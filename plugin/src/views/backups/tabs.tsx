@@ -23,7 +23,7 @@ import { ArtifactGate, ViaNote } from '../../ui/ArtifactState';
 import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Empty, KV, Mono, Notice, Panel, Progress, Toolbar } from '../../ui/kit';
 import { LogViewer } from '../../ui/LogViewer';
-import { StateLabel } from '../../ui/Mark';
+import { Glyph, StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { artifactContext } from './actions';
 
@@ -347,7 +347,7 @@ function ProblemList({ title, p, tone }: { title: string; p: Problems; tone: 'er
               {l.map((x, i) => (
                 <Box component="li" key={i} sx={{ display: 'flex', gap: 1, fontSize: t.type.body, py: 0.25, overflowWrap: 'anywhere' }}>
                   <Box sx={{ pt: 0.25 }}>
-                    <StateLabel tone={tone}>{''}</StateLabel>
+                    <Glyph tone={tone} size={9} />
                   </Box>
                   <span>{x}</span>
                 </Box>

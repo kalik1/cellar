@@ -72,7 +72,10 @@ export function RackView({
   const minGap = (10 / width) * span;
   const rows = React.useMemo(() => rack.rows.map(r => ({ row: r, marks: clusterMarks(r.marks, minGap) })), [rack, minGap]);
   const x = (ts: number) => `${Math.max(0, Math.min(100, ((ts - rack.from) / span) * 100))}%`;
-  const ticks = axisTicks(rack.from, rack.to, rack.window);
+  // Labels need about 64 px each: keep every n-th tick so they never collide on a narrow screen.
+  const allTicks = axisTicks(rack.from, rack.to, rack.window);
+  const every = Math.max(1, Math.ceil((64 * allTicks.length) / width));
+  const ticks = allTicks.filter((k, i) => i % every === 0 && (Math.abs(k.t - rack.now) / span) * width > 40);
 
   const [focus, setFocus] = React.useState<{ r: number; i: number } | null>(null);
   const [hover, setHover] = React.useState<{ r: number; i: number } | null>(null);
