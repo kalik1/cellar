@@ -31,7 +31,7 @@ import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { BandToggle, RackView } from '../../ui/Rack';
-import { backUpVmReason, EXCLUDE_LABEL, excludeWhere, RESTORE_REASON, vmExcludedNote } from '../../ui/reasons';
+import { backUpVmReason, EXCLUDE_LABEL, excludedNote, excludeWhere, RESTORE_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from '../overview/useWindow';
 import { backUpVm, restoreVm } from './actions';
@@ -361,7 +361,7 @@ function VmPage({ ns, name }: { ns: string; name: string }) {
     >
       {r.excluded && (
         <Notice tone="warn" title="Velero leaves this VM out of every new backup">
-          <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(r.excluded, 'VM', ns)}. {vmExcludedNote(r.excluded)}
+          <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(r.excluded, 'VM', ns)}. {excludedNote(r.excluded, 'VM')}
         </Notice>
       )}
       {!plugin && (

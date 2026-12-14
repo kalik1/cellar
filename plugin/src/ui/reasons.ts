@@ -19,15 +19,16 @@ export function excludeWhere(excluded: 'object' | 'namespace', thing: string, ns
 }
 
 /**
- * What a VM Velero leaves out still has (one sentence pair for the VM
- * screens and the details section). Velero writes a labelled namespace
- * into the backup's spec.excludedNamespaces, so those backups are not
- * counted; a label on the VM leaves no trace in a backup.
+ * What an object Velero leaves out still has (one sentence pair for the
+ * screens that warn). Velero writes a labelled namespace into each new
+ * backup's spec.excludedNamespaces, so those backups are not counted; a
+ * label on the object itself (a VM) leaves no trace in a backup's spec, so
+ * Cellar cannot tell which backups miss it and says what to check.
  */
-export function vmExcludedNote(excluded: 'object' | 'namespace'): string {
+export function excludedNote(excluded: 'object' | 'namespace', thing: string): string {
   return excluded === 'namespace'
     ? 'Its schedules no longer protect it; remove the label to back it up again. Backups made while the label was set leave the namespace out and are not counted here; the older ones still hold it.'
-    : 'Its schedules no longer protect it; remove the label to back it up again. A backup made while the label was set does not hold it, and Cellar cannot tell which ones those are: restore from one made before the label.';
+    : `Its schedules no longer protect it; remove the label to back it up again. Every backup made while the label is set leaves the ${thing} out, and nothing in a backup's spec says so: before you restore, pick a backup made before the label was set.`;
 }
 
 /** Why Back up is off for an object Velero leaves out: the label, and where it is set. */

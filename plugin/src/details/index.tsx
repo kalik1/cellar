@@ -30,7 +30,7 @@ import { METHOD_WORDS } from '../model/volumes';
 import { backupHref, hrefFor, newBackupHref, restoreFromHref } from '../shell/nav';
 import { LinkAction, Mono, RLink } from '../ui/kit';
 import { StateLabel } from '../ui/Mark';
-import { EXCLUDE_LABEL, excludeWhere, vmExcludedNote } from '../ui/reasons';
+import { EXCLUDE_LABEL, excludedNote, excludeWhere } from '../ui/reasons';
 import { useTokens } from '../ui/useTokens';
 import { protectionOf } from './protection';
 
@@ -119,7 +119,7 @@ function SectionBody({ obj, backups, schedules, locations, nsObj, sourcesOf }: S
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, fontSize: t.type.body, py: 1 }}>
         {p.excluded ? (
           <StateLabel tone="warn" wrap>
-            Velero leaves {what} out of every new backup: <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(p.excluded, 'VM', p.ns)}. {vmExcludedNote(p.excluded)}
+            Velero leaves {what} out of every new backup: <Mono>{EXCLUDE_LABEL}</Mono> is set {excludeWhere(p.excluded, 'VM', p.ns)}. {excludedNote(p.excluded, 'VM')}
           </StateLabel>
         ) : (
           <Box>
