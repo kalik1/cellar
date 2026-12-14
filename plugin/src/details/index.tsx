@@ -108,7 +108,7 @@ function BackupsSection({ obj }: { obj: Obj }) {
                 Back up {obj.kind === 'Namespace' ? 'now' : 'its namespace now'}
               </LinkAction>
               {p.last && (
-                <LinkAction to={restoreFromHref(p.last.metadata.name)} icon="mdi:backup-restore">
+                <LinkAction to={restoreFromHref(p.last.metadata.name, p.ns)} icon="mdi:backup-restore">
                   Restore…
                 </LinkAction>
               )}

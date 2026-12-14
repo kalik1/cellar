@@ -97,8 +97,9 @@ export function newBackupHref(query?: Query): string {
 }
 
 /** The restore wizard (Restores view), from a backup. */
-export function restoreFromHref(backup: string): string {
-  return hrefFor('restores', 'new', undefined, undefined, { backup });
+/** The restore wizard for a backup; with `namespace`, that namespace chosen. */
+export function restoreFromHref(backup: string, namespace?: string): string {
+  return hrefFor('restores', 'new', undefined, undefined, namespace ? { backup, namespace } : { backup });
 }
 
 export const scheduleHref = (name: string) => hrefFor('schedules', name);

@@ -28,7 +28,7 @@ import { backupTime } from '../../model/runs';
 import { Backup, Obj } from '../../model/types';
 import { VM_BACKUP_HOLDS, vmBackup, vmPolicyConfigMap, vmPolicyName, vmRestore,VmRow } from '../../model/vms';
 import { Method, METHOD_MEANING, METHOD_WORDS, methodSpec } from '../../model/volumes';
-import { backupHref, hrefFor } from '../../shell/nav';
+import { backupHref, restoreFromHref } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
 import { openDialog } from '../../ui/dialogs';
 import { RadioRows, SelectInput, TextInput } from '../../ui/form';
@@ -197,7 +197,7 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
           Cancel
         </Button>
         {chosen && chosen.cover !== 'vm' ? (
-          <LinkAction to={hrefFor('restores', 'new', undefined, undefined, { backup: chosen.backup.metadata.name, namespace: ns })} variant="contained" onClick={close}>
+          <LinkAction to={restoreFromHref(chosen.backup.metadata.name, ns)} variant="contained" onClick={close}>
             Open the restore wizard
           </LinkAction>
         ) : (

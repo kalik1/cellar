@@ -1,6 +1,7 @@
 /*
  * The restore wizard (/backup/restores/new?backup=<name>, or ?schedule=<name>
- * for the newest completed backup of a schedule). The band is the mapping:
+ * for the newest completed backup of a schedule; &namespace=<ns> chooses
+ * that namespace, as "Restore this VM" and a namespace's page do). The band is the mapping:
  * the backup's namespaces on the left, where they go on the right, what
  * exists there. Four questions in plain words (what, where, objects that
  * exist, volumes), then the full form of every Restore field and its YAML,
@@ -103,9 +104,10 @@ export function RestoreWizard({ query }: ViewProps) {
   const now = useNow(30_000);
   const backupParam = query.get('backup') ?? '';
   const scheduleParam = query.get('schedule') ?? '';
+  const namespaceParam = query.get('namespace') ?? '';
   const sourceSpec = scheduleParam ? { scheduleName: scheduleParam } : { backupName: backupParam };
   const b = restoreSource(sourceSpec, v.backups.items);
-  const [choices, setChoices] = React.useState<RestoreChoices>({ backup: backupParam, schedule: scheduleParam || undefined, what: { kind: 'all' }, mapping: {}, existing: 'none', volumes: true });
+  const [choices, setChoices] = React.useState<RestoreChoices>({ backup: backupParam, schedule: scheduleParam || undefined, what: namespaceParam ? { kind: 'namespaces', namespaces: [namespaceParam] } : { kind: 'all' }, mapping: {}, existing: 'none', volumes: true });
   const [renamed, setRenamed] = React.useState(false);
   const [step, setStep] = React.useState<'simple' | 'full'>('simple');
   const [draft, setDraft] = React.useState<Restore | null>(null);
@@ -148,6 +150,8 @@ export function RestoreWizard({ query }: ViewProps) {
   const mine = (l: { metadata: { labels?: Record<string, string> } }[]) => l.filter(o => o.metadata.labels?.[LABELS.backupName] === labelValue(b?.metadata.name ?? ''));
   const needs = storageNeeds(mine(readItems(v.dataUploads) ?? []) as any, snapshotDrivers(infos.data?.json), v.storageClasses.items);
   const missing = needs.filter(n => !n.present);
+  // Namespaces chosen (or asked for in the link) that the backup does not hold, once its resource list is read.
+  const absent = sources.known && choices.what.kind !== 'all' ? choices.what.namespaces.filter(n => !sources.names.includes(n)) : [];
 
   if (!backupParam && !scheduleParam) return <PickBackup />;
   if (!b) {
@@ -285,7 +289,18 @@ export function RestoreWizard({ query }: ViewProps) {
                   {
                     value: 'namespaces',
                     title: 'Some namespaces',
-                    extra: choices.what.kind === 'namespaces' ? <ListInput id="restore-ns" value={choices.what.namespaces} onChange={x => setChoices({ ...choices, what: { kind: 'namespaces', namespaces: x ?? [] } })} options={sources.names} placeholder="Choose namespaces" /> : undefined,
+                    extra:
+                      choices.what.kind === 'namespaces' ? (
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                          <ListInput id="restore-ns" value={choices.what.namespaces} onChange={x => setChoices({ ...choices, what: { kind: 'namespaces', namespaces: x ?? [] } })} options={sources.names} placeholder="Choose namespaces" />
+                          {absent.length > 0 && (
+                            <StateLabel tone="warn">
+                              {`${absent.join(', ')} ${absent.length === 1 ? 'is' : 'are'} not in this backup`}
+                              {sources.names.length ? `: it holds ${sources.names.join(', ')}.` : '.'}
+                            </StateLabel>
+                          )}
+                        </Box>
+                      ) : undefined,
                   },
                   {
                     value: 'labels',
@@ -365,7 +380,7 @@ export function RestoreWizard({ query }: ViewProps) {
               <LinkAction to={hrefFor('restores')} variant="text">
                 Cancel
               </LinkAction>
-              <Action variant="contained" onClick={next} reason={!whatOk(choices.what) ? 'Choose what to restore' : null}>
+              <Action variant="contained" onClick={next} reason={!whatOk(choices.what) ? 'Choose what to restore' : absent.length ? `${absent.join(', ')} ${absent.length === 1 ? 'is' : 'are'} not in this backup` : null}>
                 Review every setting
               </Action>
             </Box>
