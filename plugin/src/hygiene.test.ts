@@ -23,6 +23,8 @@ const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^
 const files = sources(path.resolve('src')).map(f => ({ f: path.relative('src', f), text: code(fs.readFileSync(f, 'utf8')) }));
 // Shared verbatim with Hangar and Cairn: their comments and names stay.
 const shared = new Set(['model/ownership.ts']);
+// The one deliberate link to a sibling: the virtualization console's route name (Virtual machines).
+const siblingLinks = new Set(['views/vms/siblings.ts']);
 
 describe('design hygiene', () => {
   it('no " · " meta strings', () => {
@@ -42,7 +44,7 @@ describe('design hygiene', () => {
   });
 
   it('no leftovers of a sibling plugin', () => {
-    expect(files.filter(x => !shared.has(x.f) && /\b(cairn|hangar|basalt|cephcluster|rook-ceph|placement group)s?\b/i.test(x.text)).map(x => x.f)).toEqual([]);
+    expect(files.filter(x => !shared.has(x.f) && !siblingLinks.has(x.f) && /\b(cairn|hangar|basalt|cephcluster|rook-ceph|placement group)s?\b/i.test(x.text)).map(x => x.f)).toEqual([]);
   });
 
   it('storage keys are Cellar\'s', () => {
