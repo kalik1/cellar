@@ -81,19 +81,23 @@
 # cellar-backup-hooks (end of this file) refuses a Backup or Schedule whose
 # hooks are set or changed unless the requester may create
 # backuphooks.cellar.magesgate.com in its namespace: cellar-admin may,
-# cellar-operator may not, cluster administrators may. Velero's own service
+# cellar-operator may not, cluster administrators may. Velero's own server
 # account passes when it creates a Backup: a schedule's backups carry the
 # schedule's hooks, which the policy checked when the Schedule was written.
-# Velero runs in the namespace its Backups live in, so the policy lets
-# through a Backup created by a service account of that namespace
-# (system:serviceaccount:<the Backup's namespace>:*), whatever Velero's
-# service account is named (velero-server with the Helm chart, velero with
-# `velero install`) and even when it is not cluster-admin. It trusts every
-# service account of Velero's namespace, and that grants nothing new: the
-# policy only adds refusals, so RBAC still decides who may create Backups
-# at all, and whoever can start a pod or mint a token in Velero's
-# namespace can already run as Velero's own service account, hooks or
-# not. Keep nothing else running there.
+# That account is matched by name, in the namespace the Backup is in (Velero
+# keeps its Backups in the namespace it runs in):
+#   system:serviceaccount:<the Backup's namespace>:velero-server
+#     (the Helm chart's default, and k4all's)
+#   system:serviceaccount:<the Backup's namespace>:velero
+#     (`velero install`)
+# No other service account of that namespace passes: one that may create
+# Backups there (a CI or backup-automation account, an account bound to
+# cellar-operator) needs create on backuphooks to set hooks, like anyone.
+# A Velero whose account has another name, and is not a cluster
+# administrator (no create on backuphooks), gets its scheduled backups with
+# hooks refused, with the policy's message ("Hooks run commands in pods
+# through Velero's service account..."). Add that name to the list in the
+# one expression of the variable veleroCreatesBackup, below.
 # Needs Kubernetes 1.30 or newer (admissionregistration.k8s.io/v1, CEL
 # authorizer).
 #
@@ -279,11 +283,10 @@ rules:
 # backuphooks.cellar.magesgate.com in their namespace (see the top of this
 # file). Only hook rules that are set or changed are checked: Velero and
 # other controllers update Backups without that right. A Backup created by
-# a service account of its own namespace passes: Velero, making a
-# schedule's backups. That lets no one in who could not get in already:
-# this policy only refuses (RBAC decides who may create Backups), and
-# whoever can start a pod or mint a token in Velero's namespace can run
-# as Velero's own service account anyway.
+# Velero's own server account (velero-server or velero, in the Backup's
+# namespace) passes: Velero, making a schedule's backups. No other account
+# of that namespace does. A Velero under another account name: add it to
+# veleroCreatesBackup.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -309,12 +312,17 @@ spec:
         request.resource.resource == 'schedules'
         ? oldObject.?spec.?template.?hooks.?resources.orValue([])
         : oldObject.?spec.?hooks.?resources.orValue([])
-    # Velero creating a schedule's Backup: a service account of the namespace the Backup is in.
-    # Kept on purpose: it adds no right (see above), RBAC still decides who creates Backups.
+    # Velero creating a schedule's Backup: its server account, by name, in the Backup's namespace:
+    # velero-server (the Helm chart's default, k4all's) or velero (`velero install`). A Velero
+    # running under another account name: add 'system:serviceaccount:' + request.namespace +
+    # ':<its name>' to this list.
     - name: veleroCreatesBackup
       expression: >-
         request.operation == 'CREATE' && request.resource.resource == 'backups' &&
-        request.userInfo.username.startsWith('system:serviceaccount:' + request.namespace + ':')
+        request.userInfo.username in [
+          'system:serviceaccount:' + request.namespace + ':velero-server',
+          'system:serviceaccount:' + request.namespace + ':velero'
+        ]
   validations:
     - expression: >-
         size(variables.hooks) == 0 ||

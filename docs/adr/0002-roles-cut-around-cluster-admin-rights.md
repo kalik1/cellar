@@ -76,23 +76,26 @@ ConfigMaps of the target namespaces.
   Schedule whose hook rules are set or changed unless the requester may
   `create` `backuphooks.cellar.magesgate.com` in its namespace, a virtual
   resource checked with the CEL authorizer. cellar-admin has that rule;
-  cluster administrators pass. Velero's service account passes when it
-  creates a Backup (a schedule's backups carry the schedule's hooks,
+  cluster administrators pass. Velero's own server account passes when
+  it creates a Backup (a schedule's backups carry the schedule's hooks,
   checked when the Schedule was written), also when it is not
-  cluster-admin (review finding, 2026-12-14): the policy lets through a
-  Backup created by a service account of the Backup's own namespace,
-  `system:serviceaccount:<namespace>:*`. Velero's Backups live in its
-  namespace, the bundle is the same on every cluster, and the account's
-  name varies (velero-server with the Helm chart, velero with
-  `velero install`), so the namespace is the one fact the policy can
-  match. It trusts every service account of Velero's namespace, and
-  that grants nothing new (lead decision, 2026-12-14, keeping the
-  rule): the policy only adds refusals, so RBAC still decides who may
-  create Backups, and whoever can start a pod or mint a token in
-  Velero's namespace can already run as Velero's own account. Keep
-  nothing else running there. Hooks left unchanged by an update pass,
-  so controllers that label or patch Backups are not refused. The UI disables
-  the hook fields, and "Back up now" from a schedule with hooks, for users
+  cluster-admin. It is matched by name in the Backup's namespace, where
+  Velero keeps its Backups: `system:serviceaccount:<namespace>:velero-server`
+  (the Helm chart's default, and k4all's) and `...:velero` (`velero
+  install`). An earlier version let through every service account of
+  that namespace (review findings, 2026-12-14): that was wrong. A service
+  account that lives there and may create Backups, such as a CI or
+  backup-automation account or one bound to cellar-operator, could then
+  set hooks without creating a pod, so the exemption gave it a right it
+  did not have. Now no other account of Velero's namespace passes. The
+  cost: a Velero whose account has another name, and that is not a
+  cluster administrator (no create on backuphooks), gets its scheduled
+  backups with hooks refused, with the policy's message ("Hooks run
+  commands in pods through Velero's service account ..."). Adding that
+  name is one edit: the list in the expression of the variable
+  `veleroCreatesBackup` in `distribution/rbac.yaml`. Hooks left
+  unchanged by an update pass, so controllers that label or patch
+  Backups are not refused. The UI disables the hook fields, and "Back up now" from a schedule with hooks, for users
   without it (`permissions.useHooks`); they say Kubernetes refuses them
   only when the policy is installed (cellar-viewer may get it by name),
   and otherwise that Cellar follows the role. Hook annotations on pods

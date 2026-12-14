@@ -67,11 +67,15 @@ commands in the matching pods through Velero's service account, so the
 admission policy `cellar-backup-hooks` in the same file refuses them from
 anyone who may not `create` `backuphooks.cellar.magesgate.com` in Velero's
 namespace (cellar-admin may; cluster administrators pass). Velero creating a
-schedule's backups passes too, whatever its service account is named and
-even when it is not cluster-admin: the policy lets through a Backup created
-by a service account of the Backup's namespace, so it trusts every service
-account of Velero's namespace (keep nothing else running there). It needs
-Kubernetes 1.30 or newer.
+schedule's backups passes too, even when its account is not cluster-admin:
+the policy lets through a Backup created by Velero's own server account, by
+name, in the Backup's namespace: `velero-server` (the Helm chart's default,
+and k4all's) or `velero` (`velero install`). No other service account of
+Velero's namespace passes. A Velero running under another account name that
+is not a cluster administrator gets its scheduled backups with hooks refused,
+with the policy's message: add that name to the list in the expression of
+`veleroCreatesBackup` in `distribution/rbac.yaml`. It needs Kubernetes 1.30
+or newer.
 
 ### How Cellar reads logs, results and contents
 
