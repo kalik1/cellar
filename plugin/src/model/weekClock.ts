@@ -220,10 +220,17 @@ function clockVerdict(lanes: ClockLane[], overlaps: Overlap[], now: number, cell
     for (const l of failed.slice(0, 2)) sentences.push(`${l.name} is invalid: Velero does not run it.`);
     if (pausedN) sentences.push(`${pausedN} paused.`);
   }
-  const ahead = overlaps.filter(o => o.t >= now - SLOT_MS);
-  if (ahead.length) {
-    const pairs = [...new Set(ahead.map(o => o.schedules.join(' and ')))];
-    sentences.push(`${pairs.slice(0, 2).join('; ')} run at the same time ${ahead.length === 1 ? 'once' : `${ahead.length} times`} in the next days.`);
+  // Coinciding runs ahead, by pair of schedules: the pairs that meet least often first (a schedule every few minutes meets everything).
+  const pairs = new Map<string, number>();
+  for (const o of overlaps.filter(x => x.t >= now - SLOT_MS))
+    for (let i = 0; i < o.schedules.length; i++) for (let j = i + 1; j < o.schedules.length; j++) {
+      const k = `${o.schedules[i]} and ${o.schedules[j]}`;
+      pairs.set(k, (pairs.get(k) ?? 0) + 1);
+    }
+  if (pairs.size) {
+    const list = [...pairs.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    const words = list.slice(0, 2).map(([k, n]) => `${k} ${n === 1 ? 'once' : `${n} times`}`);
+    sentences.push(`Runs coincide in the next days: ${words.join(', ')}${list.length > 2 ? `, and ${list.length - 2} more ${list.length - 2 === 1 ? 'pair' : 'pairs'}` : ''}.`);
   }
   const next = cells
     .flatMap(c => c.events.filter(e => e.kind === 'next').map(e => ({ t: e.t, lane: c.lane })))

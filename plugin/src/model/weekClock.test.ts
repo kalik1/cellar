@@ -55,7 +55,7 @@ describe('the week clock', () => {
     expect(c.verdict.tone).toBe('err');
     expect(c.verdict.sentences[0]).toBe('nightly missed 1 run.');
     expect(c.verdict.sentences).toContain('1 paused.');
-    expect(c.verdict.sentences.join(' ')).toMatch(/hourly and nightly run at the same time 3 times/);
+    expect(c.verdict.sentences.join(' ')).toMatch(/Runs coincide in the next days: hourly and nightly 3 times\./);
     expect(c.verdict.next).toEqual({ name: 'hourly', t: T('2026-12-14T13:00:00Z') });
   });
 

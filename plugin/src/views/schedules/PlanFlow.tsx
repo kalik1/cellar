@@ -327,8 +327,10 @@ export function PlanPage({ plan }: { plan: string }) {
   const list = plansOf(v.schedules.items).get(plan) ?? [];
   const sig = list.map(s => `${s.metadata.name}:${s.metadata.resourceVersion}`).join(',');
   const initial = React.useMemo(() => draftOf(plan, list, v.server.defaults), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [draft, setDraft] = React.useState(initial);
+  const [state, setDraft] = React.useState(initial);
   React.useEffect(() => setDraft(initial), [initial]);
+  // The list may load after the first render: until the draft follows, show the plan as it is.
+  const draft = state.tiers.length === list.length ? state : initial;
   const clock = React.useMemo(
     () => buildWeekClock({ schedules: list, backups: v.backups.items, now, zone, defaultTtlMs: v.server.defaults.backupTTLms }),
     [sig, v.backups.items, now, zone, v.server.defaults.backupTTLms] // eslint-disable-line react-hooks/exhaustive-deps
@@ -393,7 +395,7 @@ export function PlanPage({ plan }: { plan: string }) {
               <Mono>{s.metadata.name}</Mono>
             </RLink>
             <Box sx={{ flex: 1, minWidth: 240 }}>
-              <TierFactsView tier={draftOf(plan, [s], v.server.defaults).tiers[0]} location={s.spec?.template?.storageLocation ?? ''} outside={(() => {
+              <TierFactsView tier={{ ...draftOf(plan, [s], v.server.defaults).tiers[0], title: '' }} location={s.spec?.template?.storageLocation ?? ''} outside={(() => {
                 const q = places.get(s.spec?.template?.storageLocation ?? '');
                 return q?.where === 'outside' ? true : q?.where === 'inside' ? false : null;
               })()} />

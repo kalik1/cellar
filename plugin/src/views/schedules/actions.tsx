@@ -106,7 +106,7 @@ export function deleteConsequences(v: VeleroData, s: Schedule): React.ReactNode[
         Their files stay in the storage location and Velero lists them again at its next sync (within a minute by default), no longer owned: nothing is lost, each is kept until its time.
       </>
     );
-  else out.push(`Its ${mine} ${mine === 1 ? 'backup stays' : 'backups stay'}, each kept until its time, and can still be restored.`);
+  else out.push(mine === 1 ? 'Its backup stays, kept until its time, and can still be restored.' : `Its ${mine} backups stay, each kept until its time, and can still be restored.`);
   const plan = s.metadata.labels?.[PLAN_LABEL];
   if (plan) out.push(`It is part of the protection plan ${plan}: the plan keeps its other schedules.`);
   return out;
@@ -163,7 +163,11 @@ export function deletePlan(v: VeleroData, plan: string, list: Schedule[], onDone
     typeToConfirm: plan,
     consequences: [
       `Its ${list.length === 1 ? 'schedule is' : `${list.length} schedules are`} deleted: ${list.map(s => s.metadata.name).join(', ')}.`,
-      ...list.flatMap(s => deleteConsequences(v, s).slice(1, 2)),
+      ...list.map(s => (
+        <>
+          <Mono>{s.metadata.name}</Mono>: {deleteConsequences(v, s)[1]}
+        </>
+      )),
     ],
     until: { type: 'gone', kind: 'Schedule', namespace: v.ns, name: main.metadata.name },
     onDone: () => {

@@ -204,7 +204,7 @@ export function WeekClockBand({ clock, actions }: { clock: Clock; actions?: Reac
                   <Box
                     key={`o${slot}`}
                     title="Two schedules run at the same time"
-                    sx={{ position: 'absolute', left: 0, right: 0, top: (slot / SLOTS) * H - 1, height: TICK + 2, background: `${STATE.warn}40`, borderLeft: `2px solid ${STATE.warn}` }}
+                    sx={{ position: 'absolute', left: -5, width: 4, top: (slot / SLOTS) * H - 1, height: TICK + 2, background: STATE.warn, borderRadius: '1px' }}
                   />
                 ))}
                 {d.today && nowY !== null && (
@@ -315,7 +315,7 @@ export function WeekClockBand({ clock, actions }: { clock: Clock; actions?: Reac
               <Box component="span" sx={{ width: 12, height: TICK, border: `1px solid ${t.vaultMuted}` }} /> next run
             </Box>
             <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-              <Box component="span" sx={{ width: 12, height: TICK + 2, background: `${STATE.warn}40`, borderLeft: `2px solid ${STATE.warn}` }} /> schedules at the same time ({SLOT_MS / 60_000} minutes)
+              <Box component="span" sx={{ width: 4, height: TICK + 2, background: STATE.warn, borderRadius: '1px' }} /> runs that coincide (within {SLOT_MS / 60_000} minutes)
             </Box>
           </Box>
         </>
