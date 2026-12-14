@@ -298,11 +298,10 @@ plugin/
   never shown as "uploaded".
 - Velero refreshes its discovery every 5 minutes: back up a VM again a few
   minutes after KubeVirt is installed. Velero 1.19 resolves a resource
-  policy's kinds by resource name only: Back up this VM's
-  `virtualmachines.kubevirt.io` never resolves, is used as it is (and still
-  picks the VM), and adds one warning to each VM backup. The full name
-  stays: a bare `virtualmachines` matches nothing when another API group
-  serves it too.
+  policy's kinds through discovery from the resource name alone: Back up
+  this VM's `virtualmachines.kubevirt.io` does not resolve, is used as it is
+  (and still picks the VM), and adds one warning to each VM backup (seen on
+  1.19.0). The full name stays: it names KubeVirt's API group.
 - Without kubevirt-velero-plugin a VM backup holds the VirtualMachine
   object only; the VM screens say so. The VM screens were run against
   KubeVirt 1.9.1's CRDs without a controller: what a running KubeVirt adds
