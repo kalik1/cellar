@@ -1,0 +1,18 @@
+version: 0.1.0
+name: cellar-headlamp-plugin
+displayName: "Cellar"
+createdAt: "2026-12-15T01:32:36Z"
+description: "A Velero backup console: recovery points on a time axis, backups, schedules, restores, storage locations, volumes and data movement."
+license: GPL-3.0-only
+homeURL: https://github.com/kalik1/cellar
+keywords: [velero, backup, restore, disaster recovery, snapshots, kubernetes]
+links:
+  - name: Source
+    url: https://github.com/kalik1/cellar
+  - name: Image (initContainer)
+    url: https://github.com/kalik1/cellar/pkgs/container/cellar-headlamp-plugin
+annotations:
+  headlamp/plugin/archive-url: "https://github.com/kalik1/cellar/releases/download/v0.1.0/cellar-headlamp-plugin-0.1.0.tar.gz"
+  headlamp/plugin/archive-checksum: "SHA256:5a391d899904c63c9600087cb5f11854f76a588401695088e3e5c6d6412eb513"
+  headlamp/plugin/version-compat: ">=0.46"
+  headlamp/plugin/distro-compat: "in-cluster,web"
