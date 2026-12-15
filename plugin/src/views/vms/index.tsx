@@ -154,7 +154,7 @@ function VmsHome() {
           Without kubevirt-velero-plugin, a backup made for one VM holds the VirtualMachine object only, not its disks: such a backup is not counted as the VM&apos;s recovery
           point, and Back up this VM backs up the VM&apos;s whole namespace instead. That holds the claims and their data, but not the plugin&apos;s handling of a VM&apos;s graph:
           its DataVolumes, the running instance and the launcher pod (a restore may import a DataVolume again: read from KubeVirt&apos;s code, not verified here). The plugin is
-          an initContainer of the Velero Deployment (quay.io/kubevirt/kubevirt-velero-plugin), added by whoever installed Velero; on k4all, with virtualization on.
+          an initContainer of the Velero Deployment (quay.io/kubevirt/kubevirt-velero-plugin), added by whoever installed Velero; on k4all, with virtualization on and at least one amd64 node (KubeVirt publishes the plugin for amd64 only).
         </Notice>
       )}
       <VmTable rows={rows} now={now} />

@@ -215,11 +215,13 @@ Cellar lives under `/c/<cluster>/backup`:
   which does not repeat it). Restore from a backup made before the label
   was set. A labelled
   namespace is recorded (Velero writes it into each new backup's
-  `spec.excludedNamespaces`), so those backups are not counted.
+  `spec.excludedNamespaces`), so those backups are not counted. Velero
+  writes it there since 1.10.0: a backup made by an older Velero while the
+  namespace was labelled holds what is inside, but not the Namespace object
+  itself (its labels and annotations), and Cellar counts it for the
+  namespace.
 - The Backups section does not show on a VirtualMachine's page: Headlamp
   0.46's custom resource page does not render plugin sections.
-- A bucket in this cluster's Ceph object store (Rook's ObjectBucketClaim)
-  is built and unit-tested, not yet run on a cluster with Rook.
 - The hooks admission policy needs Kubernetes 1.30 or newer; without it
   the UI still keeps hooks to cellar-admin, and says that Kubernetes would
   not stop them.

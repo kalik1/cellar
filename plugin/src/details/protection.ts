@@ -22,7 +22,9 @@ import { EXCLUDE_LABEL, excludedReason } from '../ui/reasons';
  * labelled namespace into its excludedNamespaces, so a backup made while
  * the namespace was labelled is not counted (before 1.10.0 it did not, but
  * then the label left out only the Namespace object, not what is inside:
- * the spec is right for every version); a label on the object itself
+ * the spec is right for what is inside, and such a backup, counted for the
+ * namespace, lacks the Namespace object: a README limit); a label on the
+ * object itself
  * leaves no trace in a backup. `sourcesOf`: the transfer lists for a
  * backup's volumes, as the VM list has them (NO_LISTS when not read).
  */

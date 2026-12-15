@@ -331,8 +331,9 @@ plugin/
   namespace that is not keeps Back up now (Velero backs its namespace up
   without that PVC), with a warning. Velero writes a labelled namespace into each new backup's
   `spec.excludedNamespaces` (since 1.10.0; before, the label left out only
-  the Namespace object, not what is inside, so the spec is right for every
-  version), so those backups are not counted; a label on a
+  the Namespace object, not what is inside: such a backup is counted for
+  the namespace and lacks the Namespace object, a README limit), so those
+  backups are not counted; a label on a
   VM or a PVC leaves no trace in a backup, so one made while it is set is
   still listed: the screens say so, and to restore from a backup made
   before the label was set (Cellar does not date the label). Such a VM or
