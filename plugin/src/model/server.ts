@@ -69,10 +69,25 @@ export interface NodeAgents {
   configMap?: string;
 }
 
+/**
+ * The service accounts Cellar's hooks policy (cellar-backup-hooks,
+ * distribution/rbac.yaml) lets create a Backup with hooks by name: the Helm
+ * chart's for the release velero, and `velero install`'s. Velero under any
+ * other account needs create on backuphooks for its schedules' hooks.
+ */
+export const HOOKS_POLICY_ACCOUNTS = ['velero-server', 'velero'] as const;
+
+/** Cellar's hooks policy lets this account's Backups with hooks through by name. */
+export function hooksPolicyNamesAccount(account: string | undefined): boolean {
+  return (HOOKS_POLICY_ACCOUNTS as readonly string[]).includes(account ?? '');
+}
+
 export interface ServerInfo {
   /** The Deployment was found. */
   found: boolean;
   name?: string;
+  /** The server pod's service account: serviceAccountName, else the namespace's default. */
+  account?: string;
   namespace?: string;
   image?: string;
   /** From the image tag: "v1.19.0". */
@@ -165,6 +180,7 @@ export function serverInfo(d: Obj | null | undefined): ServerInfo {
     found: !!d,
     name: d?.metadata?.name,
     namespace: d?.metadata?.namespace,
+    account: d ? d.spec?.template?.spec?.serviceAccountName || d.spec?.template?.spec?.serviceAccount || 'default' : undefined,
     image: c?.image,
     version: imageTag(c?.image),
     available: (d?.status?.availableReplicas ?? 0) > 0,

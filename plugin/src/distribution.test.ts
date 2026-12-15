@@ -1,6 +1,7 @@
 import fs from 'fs';
 import yaml from 'js-yaml';
 import path from 'path';
+import { HOOKS_POLICY_ACCOUNTS } from './model/server';
 
 // Each GitHub Release carries cellar-cluster.yaml, distribution/rbac.yaml as
 // it is (.github/scripts/cluster-bundles.sh), which distributions install
@@ -225,19 +226,13 @@ describe("hooks (commands run through Velero's cluster-admin account)", () => {
     // Velero's server account creates a schedule's Backups with its hooks: matched by name in the Backup's namespace, on create only.
     expect(rule.expression).toContain('variables.veleroCreatesBackup');
     expect(vars.veleroCreatesBackup).toContain("request.operation == 'CREATE' && request.resource.resource == 'backups'");
-    // The account's name, in a regular expression anchored on the Backup's namespace: CEL's
-    // matches() is RE2, and this pattern means the same in JavaScript.
-    const m = /request\.userInfo\.username\.matches\('\^system:serviceaccount:' \+ request\.namespace \+ ':([^']+)'\)/.exec(vars.veleroCreatesBackup);
-    expect(m).not.toBeNull();
-    const passes = (username: string, ns = 'velero') => new RegExp(`^system:serviceaccount:${ns}:${m![1]}`).test(username);
-    // velero install; the Helm chart's <fullname>-server for the releases velero (k4all), backup, velero-prod.
-    for (const name of ['velero', 'velero-server', 'backup-velero-server', 'velero-prod-server']) expect(passes(`system:serviceaccount:velero:${name}`)).toBe(true);
-    // No other account of that namespace, none of another namespace, and no user of that name.
-    for (const name of ['ci', 'cellar-operator', 'velero-ci', 'velero-server-x', 'backups-server', 'default']) expect(passes(`system:serviceaccount:velero:${name}`)).toBe(false);
-    expect(passes('system:serviceaccount:other:velero-server')).toBe(false);
-    expect(passes('system:serviceaccount:velero:velero-server', 'other')).toBe(false);
-    expect(passes('velero-server')).toBe(false);
-    expect(passes('system:serviceaccount:velero:velero-server:x')).toBe(false);
+    // The accounts, by exact name, anchored on the Backup's namespace: no pattern, which a CI
+    // account's name could match (backup-velero-server is a release's and a CI's alike).
+    expect(vars.veleroCreatesBackup).toContain('request.userInfo.username in [');
+    expect(vars.veleroCreatesBackup).not.toContain('matches(');
+    const names = [...vars.veleroCreatesBackup.matchAll(/'system:serviceaccount:' \+ request\.namespace \+ ':([^']+)'/g)].map(x => x[1]);
+    // The same list the Server page checks to say whether Velero's account needs the Role.
+    expect(names).toEqual([...HOOKS_POLICY_ACCOUNTS]);
     expect(rule.expression).toContain('variables.hooks == variables.oldHooks');
     // Namespaced: cellar-admin is bound with a RoleBinding in Velero's namespace.
     expect(rule.expression).toContain("authorizer.group('cellar.magesgate.com').resource('backuphooks').namespace(request.namespace).check('create').allowed()");

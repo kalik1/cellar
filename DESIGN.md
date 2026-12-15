@@ -265,8 +265,9 @@ plugin/
   deleted location's backups, as `velero backup-location delete` does:
   the data stays in the bucket). Hooks are cellar-admin through an
   admission policy, which lets through only Velero's own server account
-  by name (`velero`, or the chart's `<a name with velero>-server` for any
-  release name) making a schedule's backups; the UI
+  by exact name (`velero-server`, `velero`) making a schedule's backups
+  (any other account: a Role granting create on backuphooks; the Server
+  page says when Velero's account needs it); the UI
   says "Kubernetes refuses" only when it sees it.
   ConfigMaps are read in Velero's namespace only: viewers and operators
   through a RoleBinding of `cellar-viewer-velero-ns` there.

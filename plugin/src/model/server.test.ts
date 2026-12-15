@@ -1,4 +1,4 @@
-import { imageTag, isVeleroServer, nodeAgents, parseFlags, podSecrets, serverInfo } from './server';
+import { hooksPolicyNamesAccount, imageTag, isVeleroServer, nodeAgents, parseFlags, podSecrets, serverInfo } from './server';
 
 const deployment = {
   apiVersion: 'apps/v1',
@@ -35,6 +35,19 @@ describe('server', () => {
     expect(s.defaults).toMatchObject({ snapshotMoveData: true, volumesToFsBackup: false, backupTTLms: 168 * 3_600_000, uploaderType: 'kopia' });
     expect(s.configMaps.repoMaintenance).toBe('velero-repo-maintenance');
     expect(serverInfo(null)).toMatchObject({ found: false, csiEnabled: false, defaults: { backupTTLms: 30 * 86_400_000 } });
+  });
+
+  it("reads the server's service account, the namespace's default when the pod names none", () => {
+    expect(serverInfo(deployment).account).toBe('default');
+    const named = { ...deployment, spec: { ...deployment.spec, template: { spec: { ...deployment.spec.template.spec, serviceAccountName: 'backup-velero-server' } } } };
+    expect(serverInfo(named).account).toBe('backup-velero-server');
+    expect(serverInfo(null).account).toBeUndefined();
+  });
+
+  it("the hooks policy names only the Helm chart's account for the release velero and velero install's", () => {
+    expect(hooksPolicyNamesAccount('velero-server')).toBe(true);
+    expect(hooksPolicyNamesAccount('velero')).toBe(true);
+    for (const a of ['backup-velero-server', 'velero-prod-server', 'default', '', undefined]) expect(hooksPolicyNamesAccount(a), String(a)).toBe(false);
   });
 
   it('tells a Velero server and image tags', () => {

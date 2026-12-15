@@ -84,28 +84,25 @@
 # cellar-operator may not, cluster administrators may. Velero's own server
 # account passes when it creates a Backup: a schedule's backups carry the
 # schedule's hooks, which the policy checked when the Schedule was written.
-# That account is matched by name, in the namespace the Backup is in (Velero
-# keeps its Backups in the namespace it runs in):
+# That account is matched by its exact name, in the namespace the Backup is
+# in (Velero keeps its Backups in the namespace it runs in):
+#   system:serviceaccount:<the Backup's namespace>:velero-server
+#     (the Helm chart's account for the release velero, as k4all's)
 #   system:serviceaccount:<the Backup's namespace>:velero
 #     (`velero install`)
-#   system:serviceaccount:<the Backup's namespace>:<a name with velero in it>-server
-#     (the Helm chart's <fullname>-server for any release name: velero-server
-#     for the release velero, as k4all's; backup-velero-server for the
-#     release backup; velero-prod-server for the release velero-prod)
 # No other service account of that namespace passes: one that may create
 # Backups there (a CI or backup-automation account, an account bound to
 # cellar-operator) needs create on backuphooks to set hooks, like anyone.
-# Do not give such an account a name of that shape. A Velero under another
-# name (the chart's fullnameOverride, nameOverride or
-# serviceAccount.server.name, or the namespace's default account) gets its
-# scheduled backups with hooks refused unless it may create backuphooks: the
-# Role and RoleBinding cellar-velero-hooks at the end of this file, commented
-# out, grant that.
-# A Velero whose account has another name, and is not a cluster
-# administrator (no create on backuphooks), gets its scheduled backups with
-# hooks refused, with the policy's message ("Hooks run commands in pods
-# through Velero's service account..."). Add that name to the list in the
-# one expression of the variable veleroCreatesBackup, below.
+# No name pattern either: the chart names its account <fullname>-server,
+# and a release named otherwise gives a name (backup-velero-server for the
+# release backup) that a CI account could have as well. A Velero under any
+# other account name (another release name, the chart's fullnameOverride,
+# nameOverride or serviceAccount.server.name) that is not a cluster
+# administrator gets its scheduled backups with hooks refused, with the
+# policy's message ("Hooks run commands in pods through Velero's service
+# account..."): grant that account create on backuphooks in its namespace,
+# as the commented Role and RoleBinding cellar-velero-hooks at the end of
+# this file do. Cellar's Server page names Velero's account and says so.
 # Needs Kubernetes 1.30 or newer (admissionregistration.k8s.io/v1, CEL
 # authorizer).
 #
@@ -291,8 +288,8 @@ rules:
 # backuphooks.cellar.magesgate.com in their namespace (see the top of this
 # file). Only hook rules that are set or changed are checked: Velero and
 # other controllers update Backups without that right. A Backup created by
-# Velero's own server account (velero, or a name with velero in it that ends
-# in -server, in the Backup's namespace) passes: Velero, making a schedule's backups. No other account
+# Velero's own server account (velero-server or velero, in the Backup's
+# namespace) passes: Velero, making a schedule's backups. No other account
 # of that namespace does. A Velero under another account name: grant it
 # create on backuphooks (cellar-velero-hooks, at the end of this file).
 apiVersion: admissionregistration.k8s.io/v1
@@ -320,14 +317,16 @@ spec:
         request.resource.resource == 'schedules'
         ? oldObject.?spec.?template.?hooks.?resources.orValue([])
         : oldObject.?spec.?hooks.?resources.orValue([])
-    # Velero creating a schedule's Backup: its server account, by name, in the Backup's namespace:
-    # velero (`velero install`) or the Helm chart's <fullname>-server, which has velero in it for
-    # any release name (velero-server, backup-velero-server, velero-prod-server). A namespace name
-    # is a DNS label: nothing in it is special in the regular expression.
+    # Velero creating a schedule's Backup: its server account, by exact name, in the Backup's
+    # namespace: velero-server (the Helm chart's for the release velero, k4all's) or velero
+    # (`velero install`). Any other name: the Role cellar-velero-hooks (end of this file).
     - name: veleroCreatesBackup
       expression: >-
         request.operation == 'CREATE' && request.resource.resource == 'backups' &&
-        request.userInfo.username.matches('^system:serviceaccount:' + request.namespace + ':(velero|[a-z0-9.-]*velero[a-z0-9.-]*-server)$')
+        request.userInfo.username in [
+          'system:serviceaccount:' + request.namespace + ':velero-server',
+          'system:serviceaccount:' + request.namespace + ':velero'
+        ]
   validations:
     - expression: >-
         size(variables.hooks) == 0 ||
@@ -366,8 +365,10 @@ spec:
 # roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cellar-viewer-velero-ns}
 # subjects: [{kind: Group, name: backup-viewers, apiGroup: rbac.authorization.k8s.io}, {kind: Group, name: backup-operators, apiGroup: rbac.authorization.k8s.io}]
 # ---
-# a Velero whose server account is not named as the hooks policy expects
-# (velero, or a name with velero in it that ends in -server), here my-backups:
+# a Velero whose server account the hooks policy does not name (velero-server,
+# velero): here the Helm chart's account for the release backup,
+# backup-velero-server. Bind only Velero's own account: whoever may create
+# backuphooks sets hooks, which run commands as Velero.
 # apiVersion: rbac.authorization.k8s.io/v1
 # kind: Role
 # metadata: {name: cellar-velero-hooks, namespace: velero}
@@ -377,4 +378,4 @@ spec:
 # kind: RoleBinding
 # metadata: {name: cellar-velero-hooks, namespace: velero}
 # roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cellar-velero-hooks}
-# subjects: [{kind: ServiceAccount, name: my-backups, namespace: velero}]
+# subjects: [{kind: ServiceAccount, name: backup-velero-server, namespace: velero}]

@@ -20,6 +20,7 @@ import { errorText, kget, ktext } from '../../api/client';
 import { readItems, useVelero } from '../../api/velero';
 import { CONFIGMAP_KEYS } from '../../model/coverage';
 import { dateTime, relative } from '../../model/format';
+import { hooksPolicyNamesAccount } from '../../model/server';
 import { FlagRow, flagRows, NODE_AGENT_FLAGS, SERVER_FLAGS } from '../../model/serverFlags';
 import { Obj } from '../../model/types';
 import { kubevirtPluginLoaded } from '../../model/vms';
@@ -56,6 +57,13 @@ export default function ServerView() {
           Cellar reads Velero&apos;s namespace {v.ns}, but no Deployment there runs velero/velero.
         </Notice>
       )}
+      {s.found && !hooksPolicyNamesAccount(s.account) && (
+        <Notice tone="warn" title={`Velero runs as ${s.account}: its scheduled backups with hooks need a grant`}>
+          With Cellar&apos;s roles installed (cellar-cluster.yaml), the policy cellar-backup-hooks lets Velero create a schedule&apos;s backups with hooks only as velero-server
+          or velero. Unless {s.account} is a cluster administrator, a schedule with hooks makes no backups, and Velero&apos;s log has the refusal. Grant {s.account} create on
+          backuphooks.cellar.magesgate.com in {v.ns}: the Role and RoleBinding cellar-velero-hooks, commented at the end of Cellar&apos;s distribution/rbac.yaml.
+        </Notice>
+      )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 2, alignItems: 'start' }}>
         <Panel title="Velero">
           <KV
@@ -63,6 +71,7 @@ export default function ServerView() {
             rows={[
               ['Version', s.version ? `${s.version} (image tag)` : '—'],
               ['Image', s.image ? <Mono key="i">{s.image}</Mono> : '—'],
+              ['Service account', s.account ? <Mono key="sa">{s.account}</Mono> : '—'],
               ['Server', s.found ? <StateLabel key="r" tone={s.available ? 'ok' : 'err'}>{s.available ? `Running, ${s.ready} of ${s.replicas} ready` : `Not ready (${s.ready} of ${s.replicas})`}</StateLabel> : '—'],
               ['Node agents', v.nodeAgents.present ? <StateLabel key="n" tone={v.nodeAgents.ready === v.nodeAgents.desired && v.nodeAgents.desired > 0 ? 'ok' : 'warn'}>{`${v.nodeAgents.ready} of ${v.nodeAgents.desired} ready`}</StateLabel> : 'Not installed: no snapshot copies, no file copies'],
               ['Features', s.features.length ? s.features.join(', ') : 'none'],
