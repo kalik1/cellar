@@ -234,8 +234,8 @@ npm ci
 npm run lint && npm run tsc && npm test && npm run build   # dist/main.js
 npm run package                                            # the release tarball
 
-podman build -f Containerfile --build-arg PLUGIN_VERSION=0.1.0 \
-  -t ghcr.io/kalik1/cellar-headlamp-plugin:0.1.0 .
+podman build -f Containerfile --build-arg PLUGIN_VERSION=0.1.1 \
+  -t ghcr.io/kalik1/cellar-headlamp-plugin:0.1.1 .
 ```
 
 `npm test` runs `headlamp-plugin test` (vitest with the plugin's own
