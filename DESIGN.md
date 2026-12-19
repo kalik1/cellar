@@ -141,6 +141,12 @@ and Hangar's chassis.
   install` set it), else where the storage locations are, else Cellar's
   settings. Velero is "not installed" when discovery does not serve
   `velero.io`; a role that cannot look is "cannot tell", not "missing".
+- **Until Velero is there** (`api/install.ts`) the page looks for it every 5
+  seconds, and discovery keeps only a yes: Cellar may start before Velero,
+  and nobody should have to reload. While k4all installs it,
+  the page says how far it is (`model/k4allInstall.ts`: the components behind
+  the feature's gate), not that backups are off; a role that may not read
+  k4all's objects gets the general page.
 - **Lists** (the FEEDS table): every Velero kind of v1.19.0 in that
   namespace and what the screens draw around them. Backups and Restores are
   watched (two WebSockets: people wait for them); the rest are polled every
@@ -230,9 +236,10 @@ plugin/
   test/crds/v1.19.0/      the Velero CRDs, for the coverage test
   src/index.tsx           sidebar entry, the route, the app-bar badge, details sections
   src/shell/              CellarApp, TopBar, nav (routes, ViewProps, hrefs), routes (the view
-                          table), Gate (not installed, cannot tell), AppBadge, ActivityStrip, settings
-  src/api/                client, discovery, k4all, permissions, resources (KINDS), velero
-                          (useVelero, FEEDS), fresh (writes shown at once, lists read again),
+                          table), Gate (being installed, not installed, cannot tell),
+                          AppBadge, ActivityStrip, settings
+  src/api/                client, discovery, install (is Velero here), k4all, permissions,
+                          resources (KINDS), velero (useVelero, FEEDS), fresh (writes shown at once, lists read again),
                           derived (places, rack, durability, volume world), apply (dry run, JSON
                           patch, blind Secrets), tasks (runTask, until), artifacts (download or
                           CLI), managedFields, lookup
@@ -240,7 +247,8 @@ plugin/
                           durability, volumes, scope, backupSpec, restoreSpec, restoreFiles,
                           locationSpec, policies, volumePlan, matrix, transfers, nodeAgentConfig,
                           repoConfig, serverFlags, vms, coverage; types, phase, format, server,
-                          badge, backupList, artifacts, execFrames, names, ownership, patch, diff
+                          badge, backupList, artifacts, execFrames, names, ownership, k4allInstall,
+                          patch, diff
   src/ui/                 tokens, kit, Mark (arch, glyphs, chips), Rack, DataTable, ChangeDialog,
                           dialogs, form (with Step), reasons (role reasons, worded once),
                           LogViewer, ArtifactState, Place, Placeholder

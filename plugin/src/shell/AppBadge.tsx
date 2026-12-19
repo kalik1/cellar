@@ -3,8 +3,8 @@
  * runs and of the storage locations (src/model/badge.ts), from two lists
  * polled once a minute (Backups and BackupStorageLocations, every
  * namespace). Nothing is asked of a cluster that does not serve Velero's
- * API (discovery, cached for the session), and the badge hides when there
- * is nothing to say or the role cannot list them. A click opens Cellar.
+ * API (discovery), and the badge hides when there is nothing to say or the
+ * role cannot list them. A click opens Cellar.
  */
 
 import Box from '@mui/material/Box';

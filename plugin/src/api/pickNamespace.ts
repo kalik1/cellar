@@ -1,5 +1,5 @@
 /*
- * Which Velero namespace Cellar uses on a cluster (src/api/velero.tsx
+ * Which Velero namespace Cellar uses on a cluster (src/api/install.ts
  * findVelero): the user's choice is kept per cluster (shell/settings.tsx)
  * and used only where it names a server Cellar found, or when Cellar found
  * none (typed in the gate).

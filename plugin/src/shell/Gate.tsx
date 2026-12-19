@@ -1,9 +1,9 @@
 /*
  * What Cellar shows instead of a view when Velero is not there: still
- * looking, not installed (on k4all: the addon's switch; elsewhere: what to
- * install), installed without a server Cellar can find, or a role that
- * cannot look. Also the small notice a view shows for a list it may not
- * read.
+ * looking, being installed by k4all (how far it is), not installed (on
+ * k4all: the addon's switch; elsewhere: what to install), installed without
+ * a server Cellar can find, or a role that cannot look. Also the small
+ * notice a view shows for a list it may not read.
  */
 
 import Box from '@mui/material/Box';
@@ -12,7 +12,10 @@ import TextField from '@mui/material/TextField';
 import React from 'react';
 import { K4ALL_BACKUP_SETTINGS } from '../api/k4all';
 import { InstallState, ListState, useVelero } from '../api/velero';
-import { Action, Empty, LinkAction, Mono, Notice, Page } from '../ui/kit';
+import { K4allPart } from '../model/k4allInstall';
+import { Tone } from '../model/phase';
+import { Action, Empty, LinkAction, Mono, Notice, Page, RLink } from '../ui/kit';
+import { StateLabel } from '../ui/Mark';
 import { useTokens } from '../ui/useTokens';
 import { k4allAddonUrl } from './nav';
 import { useClusterNamespace } from './settings';
@@ -92,9 +95,52 @@ function NamespaceField() {
   );
 }
 
+const PART: Record<K4allPart['state'], [Tone, string]> = {
+  waiting: ['idle', 'Not installed yet'],
+  running: ['move', 'Being installed'],
+  done: ['ok', 'Installed'],
+  failed: ['err', 'Failed'],
+};
+
+/** k4all is installing Velero: how far it is. */
+export function Installing({ parts }: { parts: K4allPart[] }) {
+  const v = useVelero();
+  const t = useTokens();
+  const addon = k4allAddonUrl('backup');
+  const failed = parts.some(p => p.state === 'failed');
+  return (
+    <Page title={failed ? 'k4all could not install Velero yet' : 'k4all is installing Velero'} actions={<Action icon="mdi:refresh" onClick={v.refresh}>Check again</Action>}>
+      <Box sx={{ maxWidth: '75ch', fontSize: t.type.body, lineHeight: 1.6 }}>
+        <p>
+          Backups are turned on in {addon ? <RLink to={addon}>k4all&apos;s settings</RLink> : "k4all's settings"}: they need Velero, the backup server Cellar manages. This page opens on its
+          own when it is there: you do not have to reload.
+        </p>
+        <Box component="ul" aria-label="What k4all installs" sx={{ listStyle: 'none', m: 0, p: 0, '& li': { mb: 1 } }}>
+          {parts.map(p => (
+            <li key={p.name}>
+              <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                <Mono>{p.name}</Mono>
+                <StateLabel tone={PART[p.state][0]}>{PART[p.state][1]}</StateLabel>
+              </Box>
+              {p.message && <Box sx={{ color: t.muted, overflowWrap: 'anywhere' }}>{p.message}</Box>}
+            </li>
+          ))}
+        </Box>
+        <p>
+          {failed
+            ? 'k4all tries again on its own, unless its message asks for something.'
+            : 'It takes a few minutes. k4all goes through all its components before it says which are done, and waits while it upgrades a node.'}
+        </p>
+      </Box>
+    </Page>
+  );
+}
+
 export function InstallGate({ install }: { install: InstallState }) {
   const v = useVelero();
   if (install.status === 'checking') return <Loading />;
+  // Velero's custom resources come before its server: while k4all installs it, a missing server is not a fault.
+  if ((install.status === 'notInstalled' || install.status === 'noServer') && install.k4all) return <Installing parts={install.k4all} />;
   if (install.status === 'notInstalled') return <NotInstalled />;
   if (install.status === 'unknown' || install.status === 'noServer')
     return (

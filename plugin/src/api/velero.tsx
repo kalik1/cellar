@@ -1,12 +1,12 @@
 /*
  * useVelero(): everything the views read, from one provider.
  *
- * - Install: whether Velero's API group is served (discovery), and where
- *   its server runs. The namespace is found, never assumed: the Deployment
- *   that runs velero/velero (label component=velero, as the Helm chart and
- *   `velero install` set it), else the namespace of the storage locations,
- *   else the one set in Cellar's settings. Several servers: the first, and
- *   a picker in the top bar.
+ * - Install (src/api/install.ts): whether Velero's API group is served
+ *   (discovery), and where its server runs. The namespace is found, never
+ *   assumed: the Deployment that runs velero/velero (label
+ *   component=velero, as the Helm chart and `velero install` set it), else
+ *   the namespace of the storage locations, else the one set in Cellar's
+ *   settings. Several servers: the first, and a picker in the top bar.
  * - Lists: every Velero kind of v1.19.0 in that namespace, plus what the
  *   screens draw around them (namespaces, volumes, classes, CSI drivers,
  *   nodes, Services and Ingresses for "inside this cluster", ConfigMaps
@@ -29,7 +29,8 @@
 
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
-import { isVeleroServer,NodeAgents, nodeAgents, ServerInfo, serverInfo } from '../model/server';
+import { K4allPart } from '../model/k4allInstall';
+import { isVeleroServer, NodeAgents, nodeAgents, ServerInfo, serverInfo } from '../model/server';
 import { Lookup } from '../model/tasks';
 import {
   Backup as BackupT,
@@ -46,14 +47,14 @@ import {
   VolumeSnapshotLocation as VslT,
 } from '../model/types';
 import { useClusterNamespace } from '../shell/settings';
-import { currentCluster, kget } from './client';
-import { apiGroupServed, useApiGroupServed } from './discovery';
+import { currentCluster } from './client';
+import { useApiGroupServed } from './discovery';
 import { freshen, refetchAll, refetchKey, useFreshVersion } from './fresh';
+import { useInstall } from './install';
 import { useK4all } from './k4all';
 import { KeyedLists, listsFor, reportList } from './keyedLists';
 import { lookupFrom } from './lookup';
 import { useCanState } from './permissions';
-import { pickNamespace } from './pickNamespace';
 import {
   Backup,
   BackupRepository,
@@ -93,12 +94,12 @@ export function readItems<T extends Obj>(l: ListState<T>): T[] | null {
 
 export type InstallState =
   | { status: 'checking' }
-  /** velero.io is not served: Velero is not installed. */
-  | { status: 'notInstalled' }
+  /** velero.io is not served: Velero is not installed. `k4all`: the parts k4all is installing, when it is. */
+  | { status: 'notInstalled'; k4all?: K4allPart[] }
   /** Discovery or the search could not tell (an error, a role that cannot look). */
   | { status: 'unknown'; reason: string }
   /** The CRDs are there, but no server runs anywhere Cellar can see. */
-  | { status: 'noServer'; reason: string }
+  | { status: 'noServer'; reason: string; k4all?: K4allPart[] }
   | { status: 'ready'; namespace: string; candidates: string[]; foundBy: 'deployment' | 'locations' | 'setting' };
 
 export interface Capabilities {
@@ -322,63 +323,6 @@ const Feed = React.memo(function Feed({ def, ns, listKey, report }: { def: FeedD
   React.useEffect(() => report(listKey, def.name, st), [listKey, def.name, st, report]);
   return null;
 });
-
-/* ---------------------------------------------------------------- install */
-
-const isForbidden = (e: any) => Number(e?.status) === 403;
-
-/** Where Velero's server runs, as far as the user can see. `override`: the namespace chosen for this cluster. */
-export async function findVelero(override: string): Promise<InstallState> {
-  const served = await apiGroupServed('velero.io');
-  if (served === false) return { status: 'notInstalled' };
-  if (served === null) return { status: 'unknown', reason: 'Cellar could not ask the API server which APIs it serves. Check the connection and try again.' };
-  const found = new Set<string>();
-  let foundBy: 'deployment' | 'locations' = 'deployment';
-  let denied = 0;
-  try {
-    const list = await kget<{ items?: Obj[] }>('/apis/apps/v1/deployments', { labelSelector: 'component=velero' });
-    for (const d of list.items ?? []) if (isVeleroServer(d) && d.metadata.namespace) found.add(d.metadata.namespace);
-  } catch (e) {
-    if (isForbidden(e)) denied++;
-  }
-  if (!found.size) {
-    foundBy = 'locations';
-    try {
-      const list = await kget<{ items?: Obj[] }>('/apis/velero.io/v1/backupstoragelocations');
-      for (const l of list.items ?? []) if (l.metadata.namespace) found.add(l.metadata.namespace);
-    } catch (e) {
-      if (isForbidden(e)) denied++;
-    }
-  }
-  const candidates = [...found].sort();
-  const pick = pickNamespace(candidates, override, foundBy);
-  if (pick) return { status: 'ready', candidates, ...pick };
-  if (denied === 2)
-    return {
-      status: 'unknown',
-      reason: "Your role cannot list Deployments or storage locations in every namespace, so Cellar cannot find Velero's server. Enter its namespace in Cellar's settings, or ask for the cellar-viewer role.",
-    };
-  return {
-    status: 'noServer',
-    reason: "Velero's custom resources are installed, but Cellar finds no Velero server: no Deployment running velero/velero, and no storage location in any namespace.",
-  };
-}
-
-function useInstall(cluster: string, override: string, gen: number): InstallState {
-  const [st, setSt] = React.useState<InstallState>({ status: 'checking' });
-  React.useEffect(() => {
-    let alive = true;
-    setSt(s => (s.status === 'ready' ? s : { status: 'checking' }));
-    findVelero(override).then(
-      v => alive && setSt(v),
-      () => alive && setSt({ status: 'unknown', reason: 'Cellar could not look for Velero. Try again.' })
-    );
-    return () => {
-      alive = false;
-    };
-  }, [cluster, override, gen]);
-  return st;
-}
 
 /* ------------------------------------------------------------ permissions */
 

@@ -32,6 +32,24 @@ describe('InstallGate', () => {
     expect(screen.getByText('/k4all/settings/backup')).toBeTruthy();
   });
 
+  it('says how far k4all is with installing it, not that backups are off', () => {
+    show({ status: 'notInstalled', k4all: [{ name: 'velero', state: 'running' }, { name: 'cellar', state: 'waiting' }] }, true);
+    expect(screen.getByRole('heading', { name: 'k4all is installing Velero' })).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(['veleroBeing installed', 'cellarNot installed yet']);
+    expect(screen.queryByText('Backups are off on this cluster')).toBeNull();
+  });
+
+  it('a server that k4all is still installing is not missing', () => {
+    show({ status: 'noServer', reason: 'No Deployment running velero/velero.', k4all: [{ name: 'velero', state: 'failed', message: 'dial tcp: no such host' }] }, true);
+    expect(screen.getByRole('heading', { name: 'k4all could not install Velero yet' })).toBeTruthy();
+    expect(screen.getByText('dial tcp: no such host')).toBeTruthy();
+  });
+
+  it('a server that is not there once k4all is done is missing', () => {
+    show({ status: 'noServer', reason: 'No Deployment running velero/velero.' }, true);
+    expect(screen.getByText('Velero is installed, but its server is missing')).toBeTruthy();
+  });
+
   it('a role that cannot look is "cannot find", with a namespace field', () => {
     show({ status: 'unknown', reason: 'Your role cannot list Deployments.' });
     expect(screen.getByText('Cellar cannot find Velero')).toBeTruthy();
