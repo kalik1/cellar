@@ -10,7 +10,10 @@
  * - Accepted: a node agent accepted it and prepares the volume (a
  *   volume from the snapshot, or the pod's volume, and a data mover pod).
  *   It is canceled when preparing fails or takes longer than the node
- *   agent's --data-mover-prepare-timeout (30 minutes by default).
+ *   agent's --data-mover-prepare-timeout (30 minutes by default). A
+ *   download whose claim's class binds at first use first waits for a pod
+ *   that uses it, and its node agent starts no other download meanwhile
+ *   (restoreWait.ts).
  * - Prepared: the data mover pod is ready on a node; it waits for a free
  *   slot there (loadConcurrency per node, 1 by default).
  * - InProgress: copying; Canceling, Canceled, Completed, Failed.
@@ -21,7 +24,9 @@
  * incremental runs: never shown as uploaded.
  */
 
+import { listWords } from './format';
 import { TRANSFER_FINAL } from './phase';
+import { waitingFor, WaitingVolume, wayOut } from './restoreWait';
 import { LABELS, Obj } from './types';
 
 export type TransferKind = 'DataUpload' | 'DataDownload' | 'PodVolumeBackup' | 'PodVolumeRestore';
@@ -150,9 +155,12 @@ export function nodeLanes(nodes: Obj[], agentPods: Obj[], transfers: Transfer[],
 }
 
 /** Why a transfer is not copying yet, in words; null when it copies or is done. */
-export function waitReason(x: Transfer, ctx: { agentsReady: number; prepareQueue: number; preparing: number; lanes: NodeLane[] }): string | null {
+export function waitReason(x: Transfer, ctx: { agentsReady: number; prepareQueue: number; preparing: number; lanes: NodeLane[]; waiting?: WaitingVolume[]; held?: Set<string> }): string | null {
   if (x.final) return null;
   if (x.cancel && x.phase !== 'Canceling') return 'Asked to cancel: the node agent stops it at its next step.';
+  const w = x.kind === 'DataDownload' ? ctx.waiting?.find(y => y.name === x.name) : undefined;
+  if (w) return `Waiting for something to use ${waitingFor(w)}. ${wayOut(w, { vms: true, pods: false })} The node agent${w.node ? ` on ${w.node}` : ''} starts no other download meanwhile.`;
+  if (x.kind === 'DataDownload' && ctx.held?.has(x.name)) return `Held up behind ${listWords((ctx.waiting ?? []).map(y => `${y.namespace}/${y.pvc}`))}, which nothing uses yet: the node agent starts no other download while it waits for that.`;
   switch (x.phase) {
     case 'New':
       if (!ctx.agentsReady) return 'No node agent is ready to take it.';

@@ -244,7 +244,8 @@ plugin/
                           patch, blind Secrets), tasks (runTask, until), artifacts (download or
                           CLI), managedFields, lookup
   src/model/              pure logic with tests (see §10): cron, runs, rack, attention,
-                          durability, volumes, scope, backupSpec, restoreSpec, restoreFiles,
+                          durability, volumes, scope, backupSpec, restoreSpec, restoreWait,
+                          restoreFiles, backupContents,
                           locationSpec, policies, volumePlan, matrix, transfers, nodeAgentConfig,
                           repoConfig, serverFlags, vms, coverage; types, phase, format, server,
                           badge, backupList, artifacts, execFrames, names, ownership, k4allInstall,
@@ -310,6 +311,14 @@ plugin/
   "cannot tell".
 - A snapshot restore's Restore completes before the data is back (the PVC
   is populated when its pod starts): the Restores screen says so.
+- A copied volume nothing uses, on a class that binds at first use, holds
+  a restore up (`model/restoreWait.ts` has Velero's code path). Each volume
+  is "waits", "unsure" or fine, and only facts make it the first or the
+  last: a list the backup's filters may have cut, a resource modifier, a
+  class or a mapping that was not read make it "unsure". The contents
+  settle it, but hold Secrets: read only when asked, and only pods, claims,
+  VMs and workloads are decoded. No button starts a VM: when is the
+  admin's choice.
 - `incrementalBytes` of transfers reports the full size on incremental runs:
   never shown as "uploaded".
 - Velero refreshes its discovery every 5 minutes: back up a VM again a few

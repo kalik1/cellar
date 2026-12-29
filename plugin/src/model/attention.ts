@@ -8,6 +8,7 @@ import { Where } from './durability';
 import { lowerFirst } from './format';
 import { backupPhase, isRestorable, locationPhase, Tone } from './phase';
 import { RackRow } from './rack';
+import { waitingFor, WaitingVolume } from './restoreWait';
 import { backupTime } from './runs';
 import { coverage } from './scope';
 import { NodeAgents, ServerInfo } from './server';
@@ -49,6 +50,8 @@ export interface AttentionInput {
   snapshotApi: boolean;
   veleroNamespace: string;
   whereOf: (location: string) => Where;
+  /** Downloads that wait for something to use their volume. */
+  waiting?: WaitingVolume[];
 }
 
 const DAY = 86_400_000;
@@ -106,6 +109,15 @@ export function attention(i: AttentionInput): Attention[] {
         fix: { label: 'See what went wrong', view: 'backups', a: last.backup.metadata.name, b: 'problems' },
       });
   }
+
+  for (const w of i.waiting ?? [])
+    add({
+      key: `wait:${w.name}`,
+      tone: 'warn',
+      title: `The restore ${w.restore ?? ''} waits for something to use ${waitingFor(w)}`,
+      detail: 'Velero gives up on it after a time, and the restore then ends partially failed.',
+      fix: { label: 'See the way out', view: 'restores', a: w.restore, b: 'problems' },
+    });
 
   for (const b of i.backups) {
     if (b.metadata.labels?.[LABELS.scheduleName] || i.now - backupTime(b) > DAY) continue;

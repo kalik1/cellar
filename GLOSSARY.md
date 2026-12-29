@@ -47,6 +47,10 @@ _Avoid_: backup policy
 **Restore**:
 Velero bringing a backup's objects and volumes back into the cluster, where they were or into other namespaces (the mapping). Completed means the objects are there; a volume from a snapshot is filled when a pod first mounts its claim.
 
+**Waiting restore**:
+A restore that stands still because nothing uses a volume it copies back, on a StorageClass that makes volumes at their first use. It goes on when a pod uses the volume, or ends Partially failed when Velero gives up.
+_Avoid_: stuck, hung
+
 **Mapping**:
 Where each namespace of a backup goes in a restore: the same name, or a new one next to the original.
 

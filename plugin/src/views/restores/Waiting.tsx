@@ -1,0 +1,104 @@
+/*
+ * While a restore waits for a volume nobody uses: which one, of which VM
+ * or app, what is held up behind it, until when Velero waits, and the way
+ * out. And after Velero gave up on one: what is left, and what to do.
+ * Cellar starts nothing itself.
+ */
+
+import Box from '@mui/material/Box';
+import React from 'react';
+import { readItems, usePods, useVelero, VeleroData } from '../../api/velero';
+import { dateTime, listWords, spanWords } from '../../model/format';
+import { labelValue } from '../../model/names';
+import { isRestoreFinal } from '../../model/phase';
+import { gaveUpWaiting, heldBehind, prepareTimeoutMs, waitingFor, WaitingVolume, waitingVolumes, wayOut } from '../../model/restoreWait';
+import { LABELS, Obj, Restore } from '../../model/types';
+import { LinkAction, Notice } from '../../ui/kit';
+import { useTokens } from '../../ui/useTokens';
+import { siblingVmUrl } from '../vms/siblings';
+
+/** Every download that waits for a pod now, in this cluster. */
+export function waitingNow(v: VeleroData, pods?: Obj[] | null): WaitingVolume[] {
+  return waitingVolumes({
+    downloads: readItems(v.dataDownloads) ?? [],
+    claims: readItems(v.pvcs),
+    storageClasses: readItems(v.storageClasses),
+    vms: readItems(v.vms),
+    pods,
+    veleroNs: v.ns,
+    timeoutMs: prepareTimeoutMs(v.nodeAgents.flags),
+  });
+}
+
+/** The nodes with a ready node agent. */
+export function readyAgents(v: VeleroData): string[] {
+  return v.nodeAgentPods.items.filter(p => (p.status?.conditions ?? []).some((c: any) => c.type === 'Ready' && c.status === 'True')).map(p => p.spec?.nodeName ?? '');
+}
+
+/** What the restore `r` waits for now. */
+export function waitsOf(r: Restore, waiting: WaitingVolume[]): WaitingVolume[] {
+  return isRestoreFinal(r) ? [] : waiting.filter(w => w.restore === labelValue(r.metadata.name));
+}
+
+const target = (d: Obj) => `${d.spec?.targetVolume?.namespace}/${d.spec?.targetVolume?.pvc}`;
+
+function OneWait({ w, now, held }: { w: WaitingVolume; now: number; held: string[] }) {
+  const t = useTokens();
+  const v = useVelero();
+  const pods = usePods();
+  const podList = readItems(pods);
+  const seen = waitingNow(v, podList).find(x => x.name === w.name) ?? w;
+  const link = w.vm ? siblingVmUrl(w.namespace, w.vm.name) : null;
+  return (
+    <Notice
+      tone="warn"
+      title={`Waiting for something to use ${waitingFor(w)}`}
+      action={
+        link ? (
+          <LinkAction to={link} icon="mdi:monitor">
+            Open the VM
+          </LinkAction>
+        ) : undefined
+      }
+    >
+      <Box sx={{ maxWidth: '90ch' }}>{wayOut(seen, { vms: !v.vms.forbidden && v.vms.loaded, pods: !!podList })}</Box>
+      <Box sx={{ maxWidth: '90ch', mt: 0.5, color: t.muted, fontSize: t.type.small }}>
+        Its storage class ({w.storageClass}) makes the volume only when a pod first uses it, and Velero writes the data back only then. It gives up {dateTime(w.until, now)}, after{' '}
+        {spanWords(w.until - w.since)}: the restore then ends Partially failed, without this volume&apos;s data. The backup stays good.
+        {held.length > 0 && ` Held up behind it: ${listWords(held)}. The node agent${w.node ? ` on ${w.node}` : ''} starts no other download while it waits.`}
+      </Box>
+    </Notice>
+  );
+}
+
+/** The notices of a restore's page. */
+export function RestoreWaiting({ r, now }: { r: Restore; now: number }) {
+  const v = useVelero();
+  const downloads = readItems(v.dataDownloads) ?? [];
+  const all = waitingNow(v);
+  const mine = waitsOf(r, all);
+  const label = labelValue(r.metadata.name);
+  const own = downloads.filter(d => d.metadata.labels?.[LABELS.restoreName] === label);
+  const lost = gaveUpWaiting(own);
+  // Held up by another restore's wait: said once, with what it waits for.
+  const foreign = isRestoreFinal(r) || mine.length ? [] : heldBehind(all, own, readyAgents(v));
+  return (
+    <>
+      {mine.map(w => (
+        <OneWait key={w.name} w={w} now={now} held={heldBehind([w], downloads, readyAgents(v)).map(target)} />
+      ))}
+      {foreign.length > 0 && (
+        <Notice tone="warn" title={`Held up behind the restore ${all[0].restore ?? ''}`}>
+          {listWords(foreign.map(target))}: the node agent starts no other download while it waits for something to use {waitingFor(all[0])}.
+        </Notice>
+      )}
+      {lost.length > 0 && (
+        <Notice tone="err" title={`Velero gave up on ${listWords(lost.map(target))}: nothing used ${lost.length === 1 ? 'it' : 'them'} in time`}>
+          {lost.length === 1 ? 'This volume has' : 'These volumes have'} no data, and starting the VM or the app now does not bring it back. Delete what this restore made of{' '}
+          {lost.length === 1 ? 'it' : 'them'} (the VM or app, and its claims) and restore again, with something that uses {lost.length === 1 ? 'the volume' : 'the volumes'} while the restore runs. The backup is
+          good.
+        </Notice>
+      )}
+    </>
+  );
+}

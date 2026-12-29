@@ -13,6 +13,7 @@ import { hrefFor } from '../../shell/nav';
 import { LinkAction, Panel } from '../../ui/kit';
 import { Glyph } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
+import { waitingNow } from '../restores/Waiting';
 
 export function Attention({ rack, now }: { rack: Rack; now: number }) {
   const t = useTokens();
@@ -37,6 +38,7 @@ export function Attention({ rack, now }: { rack: Rack; now: number }) {
         snapshotApi: v.capabilities.snapshots === true,
         veleroNamespace: v.ns,
         whereOf: name => places.get(name)?.where ?? 'unknown',
+        waiting: waitingNow(v),
       }),
     [now, v, rack.rows, places]
   );

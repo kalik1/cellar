@@ -82,7 +82,7 @@ export async function downloadUrl(ns: string, kind: DownloadTargetKind, name: st
   throw new Error('Velero did not sign a download URL in 30 seconds: is its server running?');
 }
 
-async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
+export async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
   const DS = (window as any).DecompressionStream;
   if (!DS) throw new Error('This browser cannot unpack gzip (DecompressionStream): use a current browser');

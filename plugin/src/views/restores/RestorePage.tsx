@@ -41,6 +41,7 @@ import { bandButton, STATE } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { artifactContext } from '../backups/actions';
 import { MappingBand, outcomeNote, targetNote } from './MappingBand';
+import { RestoreWaiting, waitingNow, waitsOf } from './Waiting';
 
 export const TABS = [
   { id: 'problems', label: 'Warnings and errors' },
@@ -129,8 +130,11 @@ function RestoreBand({ r, items, vols }: { r: Restore; items: RestoredItem[] | n
   const start = ms(r.status?.startTimestamp);
   const end = ms(r.status?.completionTimestamp);
   const waiting = vols.filter(x => volumeState(x).tone === 'warn' || volumeState(x).tone === 'move');
-  const headline =
-    r.status?.phase === 'Completed' && waiting.length
+  // Copies back that wait for a pod to use their claim: the restore does not move until one does.
+  const held = waitsOf(r, waitingNow(v));
+  const headline = held.length
+    ? `${p.word}: waiting for something to use ${count(held.length, 'volume')}`
+    : r.status?.phase === 'Completed' && waiting.length
       ? `Completed: objects restored, ${count(waiting.length, 'volume')} not filled yet`
       : r.status?.phase === 'Completed'
       ? 'Completed'
@@ -161,7 +165,7 @@ function RestoreBand({ r, items, vols }: { r: Restore; items: RestoredItem[] | n
       label={`Restore ${r.metadata.name}`}
       title={r.metadata.name}
       headline={headline}
-      tone={r.status?.phase === 'Completed' && waiting.length ? 'warn' : p.tone}
+      tone={held.length || (r.status?.phase === 'Completed' && waiting.length) ? 'warn' : p.tone}
       lines={lines}
       rows={rows}
       known={sources.known}
@@ -512,6 +516,7 @@ export function RestorePage({ name, tab }: { name: string; tab?: string }) {
   const items = React.useMemo(() => (objects.data?.json ? restoredItems(objects.data.json) : null), [objects.data]);
   const vols = React.useMemo(() => (volInfo.data?.json ? restoredVolumes(volInfo.data.json) : null), [volInfo.data]);
   const now = useVolumesNow(r ?? ({ metadata: { name } } as Restore), vols);
+  const clock = useNow(15_000);
   if (!r) {
     if (!v.restores.loaded) return <Page>{null}</Page>;
     return (
@@ -525,6 +530,7 @@ export function RestorePage({ name, tab }: { name: string; tab?: string }) {
   return (
     <Page>
       <RestoreBand r={r} items={items} vols={now} />
+      <RestoreWaiting r={r} now={clock} />
       <Box sx={{ borderBottom: `1px solid ${t.rule}` }}>
         <Tabs
           value={current}

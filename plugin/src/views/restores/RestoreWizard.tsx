@@ -39,6 +39,7 @@ import { artifactContext } from '../backups/actions';
 import { clusterWideWords, ConflictReport, findObjectConflicts, foundIn, snapshotDrivers, storageNeeds } from './conflicts';
 import { MappingBand, targetNote } from './MappingBand';
 import { RestoreForm } from './RestoreForm';
+import { RestoreWaitNote, useRestoreWaits, waitConsequences } from './WaitCheck';
 
 /** Choose the backup first, when the wizard is opened without one. */
 function PickBackup() {
@@ -143,6 +144,8 @@ export function RestoreWizard({ query }: ViewProps) {
   const mine = (l: { metadata: { labels?: Record<string, string> } }[]) => l.filter(o => o.metadata.labels?.[LABELS.backupName] === labelValue(b?.metadata.name ?? ''));
   const needs = storageNeeds(mine(readItems(v.dataUploads) ?? []) as any, snapshotDrivers(infos.data?.json), v.storageClasses.items);
   const missing = needs.filter(n => !n.present);
+  // Volumes nothing will use, on a class that binds at first use: the restore waits for them.
+  const waits = useRestoreWaits(b, spec, step === 'full' ? draft?.metadata.labels : undefined, list, infos);
   // Namespaces chosen (or asked for in the link) that the backup does not hold, once its resource list is read.
   const absent = sources.known && choices.what.kind !== 'all' ? choices.what.namespaces.filter(n => !sources.names.includes(n)) : [];
 
@@ -203,6 +206,7 @@ export function RestoreWizard({ query }: ViewProps) {
         s.restorePVs === false ? 'Volumes come back empty: only their definitions are restored.' : volumeLine.length ? `Volumes: ${volumeLine.join('; ')}.` : 'The backup holds no volume data.',
         ...(report?.conflicts.length ? [`${report.conflicts.reduce((n, c) => n + c.names.length, 0)} objects of the backup exist where they would go.`] : []),
         ...(updatesOriginals ? ["Cluster-wide objects of the backup that exist (CRDs, cluster roles) are updated too: namespace mapping does not rename them, so they are the originals' own."] : []),
+        ...waitConsequences(waits),
         ...(missing.length ? [`This cluster lacks ${missing.map(m => (m.what === 'class' ? `the storage class ${m.name}` : `a storage class of ${m.name}`)).join(', ')}: those volumes cannot be created as they were.`] : []),
       ],
       until: { type: 'phase', kind: 'Restore', namespace: v.ns, name: obj.metadata.name, done: ['Completed'], warn: ['PartiallyFailed'], failed: ['Failed', 'FailedValidation'], missingMs: 60_000 },
@@ -229,7 +233,7 @@ export function RestoreWizard({ query }: ViewProps) {
         }
       />
 
-      {!!(report?.conflicts.length || report?.unknown.length || missing.length || needs.length || updatesOriginals) && (
+      {!!(report?.conflicts.length || report?.unknown.length || missing.length || needs.length || updatesOriginals || waits.warning || waits.unsure.length) && (
         <Panel title="Before you restore">
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, fontSize: t.type.body }}>
             {updatesOriginals && (
@@ -243,6 +247,7 @@ export function RestoreWizard({ query }: ViewProps) {
                 </Box>
               </Box>
             )}
+            <RestoreWaitNote w={waits} />
             {report && report.conflicts.length > 0 && (
               <Box>
                 <StateLabel tone="warn">
