@@ -43,7 +43,7 @@ export function TransferTable({ m }: { m: Movement }) {
   const nav = useNav();
   const [kind, setKind] = React.useState<KindFilter>((nav.query.get('kind') as KindFilter) ?? '');
   const [state, setState] = React.useState<StateFilter>(m.transfers.some(x => !x.final) ? 'active' : 'all');
-  const ctx = { agentsReady: m.agentsReady, prepareQueue: m.prepareQueue, preparing: m.preparing, lanes: m.lanes };
+  const ctx = { agentsReady: m.agentsReady, prepareQueue: m.prepareQueue, preparing: m.preparing, lanes: m.lanes, waiting: m.waiting, held: m.held };
   const shown = m.transfers.filter(x => (!kind || x.kind === kind) && (state === 'all' || (state === 'active' ? !x.final : x.phase === 'Failed' || x.phase === 'Canceled')));
   const cols: Column<Transfer>[] = [
     {
@@ -179,7 +179,7 @@ export function TransferPage({ kind, name, m }: { kind: string; name: string; m:
     );
   const p = transferPhase(x.obj);
   const s = x.obj.status ?? {};
-  const why = waitReason(x, { agentsReady: m.agentsReady, prepareQueue: m.prepareQueue, preparing: m.preparing, lanes: m.lanes });
+  const why = waitReason(x, { agentsReady: m.agentsReady, prepareQueue: m.prepareQueue, preparing: m.preparing, lanes: m.lanes, waiting: m.waiting, held: m.held });
   return (
     <Page
       title={`${TRANSFER_WORDS[x.kind].noun} ${x.target}`}

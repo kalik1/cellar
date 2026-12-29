@@ -21,7 +21,7 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import React from 'react';
 import { readItems, useVelero } from '../../api/velero';
-import { dateTime } from '../../model/format';
+import { dateTime, lowerFirst } from '../../model/format';
 import { nameProblem } from '../../model/names';
 import {
   BackupPVC,
@@ -36,6 +36,7 @@ import {
   prepareQueueOf,
   selectorWords,
 } from '../../model/nodeAgentConfig';
+import { ignoreBindingWords } from '../../model/restoreWait';
 import { Obj } from '../../model/types';
 import { hrefFor, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -126,15 +127,19 @@ export function NodeAgentSettings() {
   const dirty = !live || (live.data ?? {})[key] !== text || twoKeys;
   const badName = creating && name ? nameProblem(name) ?? (cms?.some(x => x.metadata.name === name) ? 'A ConfigMap with this name exists.' : null) : null;
   const read = name && name === flagName;
+  const ignores = c.restorePVC?.ignoreDelayBinding === true && liveParsed?.value?.restorePVC?.ignoreDelayBinding !== true;
 
   const save = () =>
     writeConfigMap({
       title: live ? `Save the node agent settings ${name}` : `Create the node agent settings ${name}`,
       before: live,
       after: live ? asConfigMap({ ...live, data: { [key]: text } }) : newConfigMap(name, v.ns, { [key]: text }),
-      consequences: read
-        ? ['The node agents read it only when they start: restart them to apply it (Restart node agents, below).', 'Cellar checked the types as Velero does: the node agents will start with it.']
-        : ['The node agents do not read it until their --node-agent-configmap flag names it.'],
+      consequences: [
+        ...(read
+          ? ['The node agents read it only when they start: restart them to apply it (Restart node agents, below).', 'Cellar checked the types as Velero does: the node agents will start with it.']
+          : ['The node agents do not read it until their --node-agent-configmap flag names it.']),
+        ...(ignores ? [`Ignore delayed binding: ${lowerFirst(ignoreBindingWords(readItems(v.vms), readItems(v.pvcs), readItems(v.storageClasses), readItems(v.nodes)?.length ?? null).text)}`] : []),
+      ],
       onDone: () => (creating ? setTarget(name) : undefined),
     });
 
@@ -295,6 +300,7 @@ function SettingsForm({ c, set }: { c: NodeAgentConfig; set: (p: Partial<NodeAge
   };
   const [newSc, setNewSc] = React.useState<string | undefined>();
   const rp = c.restorePVC ?? {};
+  const split = ignoreBindingWords(readItems(v.vms), readItems(v.pvcs), readItems(v.storageClasses), readItems(v.nodes)?.length ?? null);
   return (
     <Box>
       <FormSection title="How many at once" intro="Each node copies this many volumes at a time (1 by default); a node matching a rule gets the smallest matching number.">
@@ -377,6 +383,11 @@ function SettingsForm({ c, set }: { c: NodeAgentConfig; set: (p: Partial<NodeAge
       <FormSection title="Restore volumes" intro="For restores of copied snapshots: the volume Velero writes into before handing it to the claim.">
         <Field label="Ignore delayed binding" field="restorePVC.ignoreDelayBinding" help="Bind the restore volume at once even with a WaitForFirstConsumer class: the fix when a pod with both kinds of claims stalls a restore.">
           <FormControlLabel control={<Checkbox size="small" checked={!!rp.ignoreDelayBinding} onChange={e => set({ restorePVC: { ...rp, ignoreDelayBinding: e.target.checked || undefined } })} />} label={<Box sx={{ fontSize: t.type.body }}>Ignore WaitForFirstConsumer</Box>} />
+          {rp.ignoreDelayBinding && (
+            <Notice tone={split.tone} sx={{ mt: 0.5, maxWidth: '80ch' }}>
+              {split.text}
+            </Notice>
+          )}
         </Field>
         <Field label="Secrets to copy" field="restorePVC.secretNames" help="From the target namespace, for drivers that need them (encrypted volumes); deleted after the copy.">
           <ListInput value={rp.secretNames} onChange={x => set({ restorePVC: { ...rp, secretNames: x } })} />

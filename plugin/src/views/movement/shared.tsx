@@ -8,9 +8,11 @@ import React from 'react';
 import { useNow } from '../../api/derived';
 import { readItems, useVelero } from '../../api/velero';
 import { concurrencyFor, NodeAgentConfig, parseNodeAgentConfig, prepareQueueOf } from '../../model/nodeAgentConfig';
+import { heldBehind, WaitingVolume } from '../../model/restoreWait';
 import { allTransfers, cancelConsequences, NodeLane, nodeLanes, Transfer, TRANSFER_WORDS, withCancel } from '../../model/transfers';
 import { Obj } from '../../model/types';
 import { previewChange } from '../../ui/ChangeDialog';
+import { readyAgents, waitingNow } from '../restores/Waiting';
 
 export const CANCEL_ROLE = 'Your role cannot cancel transfers (cellar-admin)';
 
@@ -23,6 +25,9 @@ export interface Movement {
   /** Transfers being prepared now (Accepted). */
   preparing: number;
   agentsReady: number;
+  /** Downloads that wait for a pod to use their claim, and the names of those held up behind them. */
+  waiting: WaitingVolume[];
+  held: Set<string>;
   now: number;
 }
 
@@ -45,9 +50,12 @@ export function useMovement(): Movement {
     () => nodeLanes(v.nodes.items.filter(n => !isControlPlaneOnly(n, v.nodeAgentPods.items)), v.nodeAgentPods.items, transfers, now, n => concurrencyFor(config, n.metadata.labels ?? {})),
     [v.nodes.items, v.nodeAgentPods.items, transfers, now, config]
   );
+  const waiting = waitingNow(v);
   return {
     transfers,
     lanes,
+    waiting,
+    held: new Set(heldBehind(waiting, downs, readyAgents(v)).map(d => d.metadata.name)),
     config,
     prepareQueue: prepareQueueOf(config),
     preparing: transfers.filter(x => x.phase === 'Accepted').length,

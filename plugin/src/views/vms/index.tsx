@@ -25,7 +25,7 @@ import { backupTime } from '../../model/runs';
 import { Backup, Obj } from '../../model/types';
 import { FREEZE_WORDS, kubevirtPluginLoaded, vmHeldForSure, vmRackRows, VmRow, vmRows, vmsRecent } from '../../model/vms';
 import { planVolume } from '../../model/volumes';
-import { backupHref, headlampUrl, hrefFor, scheduleHref, useNav, ViewProps } from '../../shell/nav';
+import { backupHref, hrefFor, scheduleHref, useNav, ViewProps } from '../../shell/nav';
 import { useSettings } from '../../shell/settings';
 import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
@@ -35,7 +35,7 @@ import { backUpVmReason, EXCLUDE_LABEL, excludedNote, excludeWhere, mayNotHold, 
 import { useTokens } from '../../ui/useTokens';
 import { useRackWindow } from '../overview/useWindow';
 import { backUpVm, restoreVm } from './actions';
-import { SIBLING_VM_ROUTE } from './siblings';
+import { siblingVmUrl } from './siblings';
 
 class VirtualMachineInstance extends KubeObject<any> {
   static kind = 'VirtualMachineInstance';
@@ -64,11 +64,6 @@ export function useVmRows(): { rows: VmRow[]; loaded: boolean } {
     [v.vms.items, vmiItems, v.backups.items, v.schedules.items, v.namespaces.items, ups, pvbs]
   );
   return { rows, loaded: v.vms.loaded };
-}
-
-/** The virtualization console's page of a VM, when that console registers its route. */
-export function siblingVmUrl(ns: string, name: string): string | null {
-  return headlampUrl(SIBLING_VM_ROUTE, { view: 'vm', a: ns, b: name });
 }
 
 export default function VmsView({ a, b }: ViewProps) {

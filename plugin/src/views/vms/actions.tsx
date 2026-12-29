@@ -21,6 +21,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import React from 'react';
+import { useArtifact } from '../../api/artifacts';
 import { readItems, useVelero, VeleroData } from '../../api/velero';
 import { backupFromChoices, KEEP_CHOICES } from '../../model/backupSpec';
 import { relative, spanWords, toGoDuration } from '../../model/format';
@@ -38,6 +39,8 @@ import { RadioRows, SelectInput, TextInput } from '../../ui/form';
 import { Action, LinkAction, Mono, Notice } from '../../ui/kit';
 import { excludedReason, mayNotHold } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
+import { artifactContext } from '../backups/actions';
+import { RestoreWaitNote, useRestoreWaits, waitConsequences } from '../restores/WaitCheck';
 
 /* ------------------------------------------------------------- back up */
 
@@ -184,6 +187,12 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
   const chosen = points.find(x => x.backup.metadata.name === pick);
   const now = Date.now();
   const plugin = kubevirtPluginLoaded(v.server.plugins);
+  // Would the restore wait for a disk nothing uses (this VM stopped at the backup)? Asked for the simple restore only: the wizard asks on its own.
+  const own = plugin && chosen?.cover === 'vm' ? chosen.backup : null;
+  const ctx = own ? artifactContext(v, own) : null;
+  const list = useArtifact(ctx, 'BackupResourceList', own?.metadata.name ?? '', !!own);
+  const infos = useArtifact(ctx, 'BackupVolumeInfos', own?.metadata.name ?? '', !!own);
+  const waits = useRestoreWaits(own, vmRestore(chosen?.backup ?? ({ metadata: { name: '' } } as Backup), r.vm, { name: 'x', veleroNs: v.ns, targetNamespace: target }).spec, undefined, list, infos);
   const restore = (b: Backup) => {
     close();
     const name = suggestName(`${r.vm.metadata.name}-restore`, Date.now());
@@ -199,7 +208,8 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
       consequences: plugin
         ? [
             `Velero creates the VM, its DataVolumes and claims in ${target || ns}; the KubeVirt plugin leaves the running instance and launcher pod out and starts the VM as its run strategy says.`,
-            'The Restore completes before the disks are filled: a claim is filled from its snapshot or copy when its pod starts.',
+            'Disks that were copied out are written while the restore runs, once something uses them; disks kept as snapshots are filled when the VM starts, after the restore has completed.',
+            ...waitConsequences(waits),
           ]
         : [
             `Velero runs without its KubeVirt plugin: a backup made for a VM without it holds the VirtualMachine object only. Velero creates the VM in ${target || ns} without its disks${
@@ -250,6 +260,7 @@ function RestoreDialog({ v, r, close }: { v: VeleroData; r: VmRow; close: () => 
             <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 0.5 }}>{target && target !== ns ? `A copy in ${target} (namespace mapping).` : `Back into ${ns}.`}</Box>
           </Box>
         )}
+        <RestoreWaitNote w={waits} />
       </DialogContent>
       <DialogActions>
         <Button onClick={close} color="inherit" sx={{ textTransform: 'none' }}>

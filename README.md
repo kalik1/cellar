@@ -25,7 +25,7 @@ the Velero feature.
 | A backup | Its label: result in words, taken and kept until, where it lives and whether it survives losing the cluster, what it holds by namespace, volumes by method; Restore…; download its log, contents or YAML, describe it with the Velero CLI; delete it (its consequences listed, the name typed). Tabs: contents, volumes (with transfer progress), hooks, item operations, logs, warnings and errors, YAML |
 | Back up now | What to protect (namespaces, apps by label, the whole cluster), how volumes are saved (snapshot and copy, snapshot only, file copy, skip: what each means and whether it works for the volumes in question), where and for how long; then every Backup field and its YAML |
 | Schedules | The week clock: seven days of each schedule's runs, overlaps and coinciding runs; protection plans (fast local + nightly off-site, nightly off-site, weekly: what each keeps and loses, in words); a schedule's page (its rack row, Back up now, Restore the latest, Pause, Resume with or without the run that is due, Edit, Delete); the full Schedule form with a cron builder |
-| Restores | Every restore and its outcome per namespace; a restore's page (what came back, volumes, item operations, log, problems); the wizard: the mapping from the backup's namespaces to where they go, the objects that already exist there, the storage the volumes need, four questions, then every Restore field; resource modifiers, the storage class and image mappings (create, edit, delete) |
+| Restores | Every restore and its outcome per namespace; a restore's page (what came back, volumes, item operations, log, problems); the wizard: the mapping from the backup's namespaces to where they go, the objects that already exist there, the storage the volumes need, the volumes nothing will use and the restore would wait for (a stopped VM's disk), four questions, then every Restore field; while a restore waits for such a volume, which one, of which VM or app, what is held up behind it, until when, and the way out; resource modifiers, the storage class and image mappings (create, edit, delete) |
 | Storage locations | The route from this cluster to the bucket and whether it is inside or outside this cluster; Add storage location (S3-compatible, Amazon S3, a bucket in this cluster's Ceph object store: a new bucket claim, or an existing one, and "Choose another claim" while one is waited for or failed); Make default, Edit, Replace credentials (written, never shown), Delete (and, if you choose, forget its backups: the records go, the data stays in the bucket); the CORS rule and command for reading logs in the browser; snapshot locations |
 | Volumes | The method matrix: each StorageClass against snapshot and copy, snapshot only and file copy, ready or why not, with the fix; snapshot classes per CSI driver (Mark for Velero, Unmark); every volume, who uses it and what each schedule does with it; volume policies (form for every key, Velero's own checks, what would happen to each volume) |
 | Virtual machines | With KubeVirt: a rack row per VM, what protects it, its disks and guest freeze; Back up this VM (that VM only, through a volume policy; without Velero's KubeVirt plugin, its whole namespace) and Restore this VM |
@@ -188,6 +188,24 @@ Cellar lives under `/c/<cluster>/backup`:
   run ("missed, or deleted since").
 - A snapshot restore completes before the data is back: a claim is filled
   when a pod first mounts it. Cellar says so and never says "data is back".
+- A restore of volumes that were copied out (snapshot and copy) waits for
+  each one that nothing uses, when its StorageClass makes a volume at its
+  first use (`WaitForFirstConsumer`: TopoLVM and other node-local storage):
+  the disk of a VM that was stopped at the backup, a claim no pod mounts.
+  Velero gives up on it after 30 minutes (`--data-mover-prepare-timeout`),
+  and the restore ends Partially failed without that volume's data. A node
+  agent waits for one volume at a time: two that the same node takes wait
+  one after the other, an hour in all. The way out is to start the VM, or
+  give the claim a pod, while the restore runs; Cellar says so and starts
+  nothing itself. While it waits, that node agent starts no other
+  download; the number of copies at once (`loadConcurrency`) does not
+  change that, because Velero waits before it counts.
+- Whether something will use a volume is read from the backup's lists: a
+  VM with no running instance was stopped. Which claims a VM or a pod uses
+  is not in them: Cellar takes it from the live objects older than the
+  backup, or, when you ask it to look inside the backup, from its contents
+  (a download, Secrets included; cellar-admin, and a location this browser
+  reaches). Where neither tells, it says that it cannot tell.
 - "Inside this cluster" sees Services, nodes and Ingresses only: a store
   behind a name the cluster does not list is "cannot tell" (an
   administrator can say it with the annotation
@@ -234,8 +252,8 @@ npm ci
 npm run lint && npm run tsc && npm test && npm run build   # dist/main.js
 npm run package                                            # the release tarball
 
-podman build -f Containerfile --build-arg PLUGIN_VERSION=0.1.1 \
-  -t ghcr.io/kalik1/cellar-headlamp-plugin:0.1.1 .
+podman build -f Containerfile --build-arg PLUGIN_VERSION=0.1.2 \
+  -t ghcr.io/kalik1/cellar-headlamp-plugin:0.1.2 .
 ```
 
 `npm test` runs `headlamp-plugin test` (vitest with the plugin's own

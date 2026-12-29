@@ -6,4 +6,11 @@
  * purpose: the hygiene test allows this file the sibling's name.
  */
 
+import { headlampUrl } from '../../shell/nav';
+
 export const SIBLING_VM_ROUTE = 'hangar';
+
+/** The virtualization console's page of a VM, when that console registers its route. */
+export function siblingVmUrl(ns: string, name: string): string | null {
+  return headlampUrl(SIBLING_VM_ROUTE, { view: 'vm', a: ns, b: name });
+}

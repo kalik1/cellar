@@ -13,6 +13,7 @@ import { useVelero } from '../../api/velero';
 import { count, dateTime, ms, relative, spanShort } from '../../model/format';
 import { restorePhase } from '../../model/phase';
 import { mappingWords } from '../../model/restoreSpec';
+import { waitingFor } from '../../model/restoreWait';
 import { Restore } from '../../model/types';
 import { ListProblem } from '../../shell/Gate';
 import { hrefFor } from '../../shell/nav';
@@ -22,16 +23,31 @@ import { StateLabel } from '../../ui/Mark';
 import { RESTORE_REASON } from '../../ui/reasons';
 import { useTokens } from '../../ui/useTokens';
 import { restoreLink } from './RestorePage';
+import { waitingNow, waitsOf } from './Waiting';
 
 export function RestoreList() {
   const t = useTokens();
   const v = useVelero();
   const now = useNow(15_000);
   const history = useHistory();
+  const waiting = waitingNow(v);
   const started = (r: Restore) => ms(r.status?.startTimestamp) ?? ms(r.metadata.creationTimestamp) ?? 0;
   const cols: Column<Restore>[] = [
     { id: 'name', header: 'Restore', sort: r => r.metadata.name, cell: r => <Mono>{r.metadata.name}</Mono>, width: 300 },
-    { id: 'phase', header: 'Result', sort: r => restorePhase(r).word, cell: r => <StateLabel tone={restorePhase(r).tone}>{restorePhase(r).word}</StateLabel> },
+    {
+      id: 'phase',
+      header: 'Result',
+      sort: r => restorePhase(r).word,
+      cell: r => {
+        const w = waitsOf(r, waiting);
+        return (
+          <StateLabel tone={w.length ? 'warn' : restorePhase(r).tone} title={w.length ? `Nothing uses ${w.map(waitingFor).join('; ')}` : undefined}>
+            {w.length ? `Waiting for something to use ${w[0].pvc}` : restorePhase(r).word}
+          </StateLabel>
+        );
+      },
+      width: 320,
+    },
     {
       id: 'from',
       header: 'From',

@@ -52,7 +52,7 @@ export function NodeStrip({ m }: { m: Movement }) {
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', borderTop: `1px solid ${t.vaultEdge}` }}>
           {lanes.map(l => (
-            <Lane key={l.node} lane={l} now={m.now} />
+            <Lane key={l.node} lane={l} m={m} now={m.now} />
           ))}
         </Box>
       )}
@@ -60,7 +60,14 @@ export function NodeStrip({ m }: { m: Movement }) {
   );
 }
 
-function Lane({ lane, now }: { lane: NodeLane; now: number }) {
+/** Where a transfer that does not copy yet stands. */
+function standsWord(x: Transfer, m: Movement): string {
+  if (x.kind === 'DataDownload' && m.waiting.some(w => w.name === x.name)) return 'Waiting for something to use it';
+  if (x.kind === 'DataDownload' && m.held.has(x.name)) return 'Held up by a download that waits';
+  return x.phase === 'Accepted' ? 'Being prepared' : x.phase === 'Prepared' ? 'Ready, waiting for a slot' : x.phase;
+}
+
+function Lane({ lane, m, now }: { lane: NodeLane; m: Movement; now: number }) {
   const t = useTokens();
   const agentTone = lane.agent === 'ready' ? 'ok' : lane.agent === 'not-ready' ? 'err' : 'idle';
   const agentWord = lane.agent === 'ready' ? 'Node agent ready' : lane.agent === 'not-ready' ? 'Node agent not ready' : 'No node agent';
@@ -81,7 +88,7 @@ function Lane({ lane, now }: { lane: NodeLane; now: number }) {
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0, justifyContent: 'center' }}>
         {lane.active.length ? (
-          lane.active.map(x => <Flight key={`${x.kind}/${x.name}`} x={x} now={now} />)
+          lane.active.map(x => <Flight key={`${x.kind}/${x.name}`} x={x} m={m} now={now} />)
         ) : (
           <Box sx={{ fontSize: t.type.small, color: t.vaultMuted }}>Idle</Box>
         )}
@@ -90,7 +97,7 @@ function Lane({ lane, now }: { lane: NodeLane; now: number }) {
   );
 }
 
-function Flight({ x, now }: { x: Transfer; now: number }) {
+function Flight({ x, m, now }: { x: Transfer; m: Movement; now: number }) {
   const t = useTokens();
   const pct = percent(x.bytesDone, x.totalBytes);
   const sp = speedOf(x, now);
@@ -127,7 +134,7 @@ function Flight({ x, now }: { x: Transfer; now: number }) {
           />
         </Box>
         <Box sx={{ fontSize: t.type.small, color: t.vaultMuted, mt: 0.25, ...tabular }}>
-          {copying ? `${bytes(x.bytesDone ?? 0)} of ${bytes(x.totalBytes)}${sp ? `, ${rate(sp)}` : ''}` : x.phase === 'Accepted' ? 'Being prepared' : x.phase === 'Prepared' ? 'Ready, waiting for a slot' : x.phase}
+          {copying ? `${bytes(x.bytesDone ?? 0)} of ${bytes(x.totalBytes)}${sp ? `, ${rate(sp)}` : ''}` : standsWord(x, m)}
         </Box>
       </Box>
     </Box>
