@@ -115,7 +115,7 @@ export function attention(i: AttentionInput): Attention[] {
       key: `wait:${w.name}`,
       tone: 'warn',
       title: `The restore ${w.restore ?? ''} waits for something to use ${waitingFor(w)}`,
-      detail: 'Velero gives up on it after a time, and the restore then ends partially failed.',
+      detail: 'Velero gives up on it after a time, and the restore will end partially failed.',
       fix: { label: 'See the way out', view: 'restores', a: w.restore, b: 'problems' },
     });
 

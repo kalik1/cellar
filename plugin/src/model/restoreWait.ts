@@ -13,8 +13,9 @@
  *
  * The wait is inside the controller's one worker (data_download_controller.go
  * Reconcile, no MaxConcurrentReconciles): that node agent starts no other
- * download until it ends. loadConcurrency counts the copies that run, after
- * this step, so a higher number does not help.
+ * download until it ends, and two such volumes on one node wait one after
+ * the other, each with its own 30 minutes. loadConcurrency counts the copies
+ * that run, after this step, so a higher number does not help.
  *
  * Two questions, both answered only from what Cellar read:
  * - before a restore, which volumes would wait (restoreWaits): from the
@@ -128,7 +129,7 @@ export interface WaitInput {
   storageClasses: Obj[] | null;
   /** The storage class mapping of every restore (change-storage-class); null when Cellar cannot tell. */
   classMap: Record<string, string> | null;
-  /** The server gives restores that name no resource modifier one. */
+  /** The server gives restores that name no resource modifier one (its ConfigMap exists: Velero restores without it when it does not). */
   defaultModifier?: boolean;
   live: { vms: Obj[] | null; pods: Obj[] | null; claims: Obj[] | null };
 }
@@ -208,7 +209,7 @@ function choosesObjects(i: WaitInput): boolean {
   const s = i.spec ?? {};
   const some = (l?: string[]) => !!l?.length && !l.includes('*');
   const labels = (x?: { matchLabels?: object | null; matchExpressions?: unknown[] | null } | null) => !!x && (Object.keys(x.matchLabels ?? {}).length > 0 || !!x.matchExpressions?.length);
-  return labels(s.labelSelector) || !!s.orLabelSelectors?.length || some(s.includedResources) || !!s.excludedResources?.length || !!s.resourceModifier || !!i.defaultModifier;
+  return labels(s.labelSelector) || !!s.orLabelSelectors?.length || some(s.includedResources) || !!s.excludedResources?.length || !!s.resourceModifier || (!!i.defaultModifier && !s.skipDefaultResourceModifier);
 }
 
 /** The volumes of a restore that would wait for a pod, as far as Cellar can tell. */
@@ -283,50 +284,58 @@ export interface WaitingVolume {
 
 const phaseOf = (d: Obj): string => d.status?.phase || 'New';
 
-/**
- * The downloads that wait for a pod to use their claim: accepted by a node
- * agent, the claim not bound and without a node, its class binding at first
- * use, and no volume of Velero's own made for it yet (named like the
- * download, in Velero's namespace). Lists that were not read, or a claim
- * that is not in them, give no answer.
- */
-export function waitingVolumes(i: {
-  downloads: Obj[];
+/** What the cluster says of the downloads' claims. Null: not read. */
+export interface ClaimLists {
   claims: Obj[] | null;
   storageClasses: Obj[] | null;
   vms: Obj[] | null;
-  /** null: not read (no pod is named then). */
+  /** Not read: no pod is named then. */
   pods?: Obj[] | null;
-  veleroNs: string;
-  timeoutMs: number;
-}): WaitingVolume[] {
+}
+
+/**
+ * The claim of a download that has no volume and no node yet, on a class
+ * that binds at first use, and whose it is. Null when it has one, and when
+ * a list was not read or does not have the claim.
+ */
+function unboundTarget(d: Obj, i: ClaimLists): Omit<WaitingVolume, 'since' | 'until'> | null {
+  if (d.spec?.cancel) return null;
+  const { namespace, pvc } = d.spec?.targetVolume ?? {};
+  const claim = i.claims?.find(c => c.metadata.namespace === namespace && c.metadata.name === pvc);
+  if (!claim || claim.status?.phase === 'Bound' || claim.metadata.annotations?.[SELECTED_NODE]) return null;
+  const storageClass: string = claim.spec?.storageClassName ?? '';
+  if (bindingOf(storageClass, i.storageClasses) !== 'first-use') return null;
+  const vm = i.vms?.find(x => x.metadata.namespace === namespace && vmClaims(x).includes(pvc));
+  const pod = i.pods?.find(p => p.metadata.namespace === namespace && !over(p) && podClaims(p.spec, p.metadata.name).includes(pvc));
+  const l = claim.metadata.labels ?? {};
+  const app = l['app.kubernetes.io/instance'] ?? l['app.kubernetes.io/name'] ?? l.app;
+  return {
+    name: d.metadata.name,
+    restore: d.metadata.labels?.['velero.io/restore-name'],
+    namespace,
+    pvc,
+    storageClass,
+    node: d.status?.acceptedByNode || undefined,
+    ...(vm ? { vm: { name: vm.metadata.name, running: vm.status?.created === true } } : {}),
+    ...(pod ? { pod: pod.metadata.name } : {}),
+    ...(app ? { app } : {}),
+  };
+}
+
+/**
+ * The downloads that wait for a pod to use their claim: accepted by a node
+ * agent, the claim without a node (unboundTarget), and no volume of
+ * Velero's own made for it yet (named like the download, in Velero's
+ * namespace).
+ */
+export function waitingVolumes(i: ClaimLists & { downloads: Obj[]; veleroNs: string; timeoutMs: number }): WaitingVolume[] {
   const out: WaitingVolume[] = [];
   for (const d of i.downloads) {
-    if (phaseOf(d) !== 'Accepted' || d.spec?.cancel) continue;
-    const { namespace, pvc } = d.spec?.targetVolume ?? {};
     const since = Date.parse(d.status?.acceptedTimestamp ?? '');
-    const claim = i.claims?.find(c => c.metadata.namespace === namespace && c.metadata.name === pvc);
-    if (!claim || Number.isNaN(since) || claim.status?.phase === 'Bound' || claim.metadata.annotations?.[SELECTED_NODE]) continue;
-    const storageClass: string = claim.spec?.storageClassName ?? '';
-    if (bindingOf(storageClass, i.storageClasses) !== 'first-use') continue;
-    if (i.claims?.some(c => c.metadata.namespace === i.veleroNs && c.metadata.name === d.metadata.name)) continue;
-    const vm = i.vms?.find(x => x.metadata.namespace === namespace && vmClaims(x).includes(pvc));
-    const pod = i.pods?.find(p => p.metadata.namespace === namespace && !over(p) && podClaims(p.spec, p.metadata.name).includes(pvc));
-    const l = claim.metadata.labels ?? {};
-    const app = l['app.kubernetes.io/instance'] ?? l['app.kubernetes.io/name'] ?? l.app;
-    out.push({
-      name: d.metadata.name,
-      restore: d.metadata.labels?.['velero.io/restore-name'],
-      namespace,
-      pvc,
-      storageClass,
-      node: d.status?.acceptedByNode || undefined,
-      since,
-      until: since + i.timeoutMs,
-      ...(vm ? { vm: { name: vm.metadata.name, running: vm.status?.created === true } } : {}),
-      ...(pod ? { pod: pod.metadata.name } : {}),
-      ...(app ? { app } : {}),
-    });
+    if (phaseOf(d) !== 'Accepted' || Number.isNaN(since)) continue;
+    const w = unboundTarget(d, i);
+    if (!w || i.claims?.some(c => c.metadata.namespace === i.veleroNs && c.metadata.name === d.metadata.name)) continue;
+    out.push({ ...w, since, until: since + i.timeoutMs });
   }
   return out.sort((a, b) => a.since - b.since);
 }
@@ -341,6 +350,22 @@ export function heldBehind(waiting: WaitingVolume[], downloads: Obj[], agents: s
   if (!busy.size) return [];
   const all = agents.length > 0 && agents.every(n => busy.has(n));
   return downloads.filter(d => (phaseOf(d) === 'Prepared' && busy.has(d.status?.node)) || (phaseOf(d) === 'New' && all));
+}
+
+/** A volume whose turn comes after the one a node agent waits for. */
+export type NextWait = Omit<WaitingVolume, 'since' | 'until'>;
+
+/**
+ * Of the downloads held up (heldBehind), those that will wait in their
+ * turn, each with a time of its own: no node agent took them yet, and
+ * nothing uses their claim either (the VM is stopped, or no pod mounts it;
+ * without the lists of VMs and pods that is not said).
+ */
+export function waitNext(held: Obj[], i: ClaimLists): NextWait[] {
+  return held.flatMap(d => {
+    const w = phaseOf(d) === 'New' ? unboundTarget(d, i) : null;
+    return w && (w.vm ? !w.vm.running : !w.pod && !!i.pods && !!i.vms) ? [w] : [];
+  });
 }
 
 /** The downloads Velero gave up on because nothing used their claim in time. */
@@ -405,6 +430,9 @@ export function waitWords(waits: VolumeWait[], timeout: string): WaitWords {
   const loose = waits.filter(w => !w.vm);
   const classes = uniq(waits.map(w => w.storageClass ?? '').filter(Boolean));
   const one = waits.length === 1;
+  const gives = one
+    ? `After ${timeout} Velero gives up: the restore ends Partially failed, without the data of this volume.`
+    : `Velero gives up on each of them after ${timeout}, and those that the same node takes wait one after the other: only then the restore ends, Partially failed and without the data of these volumes.`;
   const steps = [
     vms.length ? `start ${theVms(vms)} while the restore runs, and stop ${vms.length === 1 ? 'it' : 'them'} again when the restore has ended` : '',
     loose.length ? `give ${listWords(loose.map(claimId))} a pod that mounts ${loose.length === 1 ? 'it' : 'them'} while the restore runs${loose.some(w => w.perhapsOf) ? ', or start the stopped VM it belongs to' : ''}` : '',
@@ -418,7 +446,7 @@ export function waitWords(waits: VolumeWait[], timeout: string): WaitWords {
       }),
       ...loose.map(w => `${claimId(w)}: no pod in the backup uses it${w.perhapsOf ? `. It may be a disk of ${theVms(w.perhapsOf)}, stopped when the backup was taken` : ''}.`),
     ],
-    happens: `The storage class ${listWords(classes)} makes a volume only when a pod first uses it, and Velero writes the data back only then. The restore waits for that, and other volumes can be held up behind ${one ? 'this one' : 'these'}. After ${timeout} Velero gives up: the restore ends Partially failed, without the data of ${one ? 'this volume' : 'these volumes'}. The backup stays good.`,
+    happens: `The storage class ${listWords(classes)} makes a volume only when a pod first uses it, and Velero writes the data back only then. The restore waits for that, and other volumes can be held up behind ${one ? 'this one' : 'these'}. ${gives} The backup stays good.`,
     todo: upperFirst(`${steps.join('; ')}.`),
   };
 }
@@ -437,15 +465,15 @@ export function unsureWords(unsure: VolumeWait[], timeout: string): string[] {
       }`
     );
   const choices = of('choices');
-  if (choices.length) out.push(`This restore brings back part of the backup or changes objects on the way (labels, resources, a resource modifier), so Cellar cannot tell whether something will use ${names(choices)}.`);
+  if (choices.length) out.push(`This restore brings back part of the backup or changes objects on the way (labels, resources, a resource modifier, also the server's default one), so Cellar cannot tell whether something will use ${names(choices)}.`);
   const cls = of('class');
   if (cls.length) out.push(`No pod in the backup uses ${names(cls)}, and Cellar cannot tell whether ${cls.length === 1 ? 'its storage class makes' : 'their storage classes make'} a volume only when a pod first uses it.`);
-  if (out.length) out.push(`A volume that nothing uses, on such a storage class, holds the restore up until a pod mounts it or its VM starts. After ${timeout} the restore ends Partially failed without its data; the backup stays good.`);
+  if (out.length) out.push(`A volume that nothing uses, on such a storage class, holds the restore up until a pod mounts it or its VM starts. After ${timeout} for each such volume Velero gives up, and the restore ends Partially failed without its data; the backup stays good.`);
   return out;
 }
 
 /** What a restore (or a download) waits for: "shop/web-root, a disk of the VM web". */
-export function waitingFor(w: WaitingVolume): string {
+export function waitingFor(w: NextWait): string {
   return `${w.namespace}/${w.pvc}${w.vm ? `, a disk of the VM ${w.vm.name}` : w.app ? `, a volume of ${w.app}` : ''}`;
 }
 
@@ -456,4 +484,14 @@ export function wayOut(w: WaitingVolume, read: { vms: boolean; pods: boolean }):
   if (w.pod) return `The pod ${w.namespace}/${w.pod} uses it, but has no node yet. The restore goes on when it has one: its events say what it waits for.`;
   const vm = read.vms ? '' : ' If it is the disk of a VM, start that VM.';
   return `${read.pods ? 'No pod uses it. Give it one' : 'Give it a pod'} that mounts the claim, for example by scaling up the app it belongs to: the restore then goes on by itself.${vm}`;
+}
+
+/** The volumes that wait after this one, and what to do for them now. `timeout`: "30 minutes". Empty when there are none. */
+export function nextWords(next: NextWait[], timeout: string): string {
+  if (!next.length) return '';
+  const one = next.length === 1;
+  const vms = uniq(next.filter(w => w.vm).map(w => `${w.namespace}/${w.vm!.name}`));
+  const loose = next.filter(w => !w.vm);
+  const steps = [vms.length ? `start ${theVms(vms)}` : '', loose.length ? `give ${listWords(loose.map(claimId))} a pod that mounts ${loose.length === 1 ? 'it' : 'them'}` : ''].filter(Boolean);
+  return `Nothing uses ${listWords(next.map(waitingFor))} either: Velero waits for ${one ? 'it' : 'them'} next, ${one ? `another ${timeout}` : `${timeout} for each`}. ${upperFirst(steps.join(' and '))} now too.`;
 }

@@ -192,13 +192,14 @@ Cellar lives under `/c/<cluster>/backup`:
   each one that nothing uses, when its StorageClass makes a volume at its
   first use (`WaitForFirstConsumer`: TopoLVM and other node-local storage):
   the disk of a VM that was stopped at the backup, a claim no pod mounts.
-  Velero gives up after 30 minutes (`--data-mover-prepare-timeout`), and
-  the restore ends Partially failed without that volume's data. The way
-  out is to start the VM, or give the claim a pod, while the restore runs;
-  Cellar says so and starts nothing itself. While it waits, that node agent
-  starts no other download; the number of copies at once
-  (`loadConcurrency`) does not change that, because Velero waits before it
-  counts.
+  Velero gives up on it after 30 minutes (`--data-mover-prepare-timeout`),
+  and the restore ends Partially failed without that volume's data. A node
+  agent waits for one volume at a time: two that the same node takes wait
+  one after the other, an hour in all. The way out is to start the VM, or
+  give the claim a pod, while the restore runs; Cellar says so and starts
+  nothing itself. While it waits, that node agent starts no other
+  download; the number of copies at once (`loadConcurrency`) does not
+  change that, because Velero waits before it counts.
 - Whether something will use a volume is read from the backup's lists: a
   VM with no running instance was stopped. Which claims a VM or a pod uses
   is not in them: Cellar takes it from the live objects older than the

@@ -91,7 +91,8 @@ export function useRestoreWaits(b: Backup | null, spec: Restore['spec'], labels:
       storageClasses: readItems(v.storageClasses),
       // With two mappings Velero fails; with none read, what a class becomes is not known.
       classMap: !maps || maps.length > 1 ? null : (maps[0]?.data as Record<string, string> | undefined) ?? {},
-      defaultModifier: !!v.server.configMaps.defaultResourceModifier,
+      // k4all's server names one that need not exist: Velero restores without it then.
+      defaultModifier: !!v.server.configMaps.defaultResourceModifier && (!cms || cms.some(c => c.metadata.name === v.server.configMaps.defaultResourceModifier)),
       live: { vms: readItems(v.vms), pods: readItems(pods), claims: readItems(v.pvcs) },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,7 +172,7 @@ export function RestoreWaitNote({ w }: { w: RestoreWaits }) {
               <Box sx={{ ...small, flex: '1 1 260px' }}>
                 {w.look.error
                   ? `Cellar could not read the backup's contents. ${w.look.error}`
-                  : 'Downloads the backup’s objects (not its volumes) into this page, Secrets among them, and reads its pods, claims and virtual machines. Nothing is saved.'}
+                  : w.look.reason ?? 'Downloads the backup’s objects (not its volumes) into this page, Secrets among them, and reads its pods, claims and virtual machines. Nothing is saved.'}
               </Box>
             </Box>
           )}

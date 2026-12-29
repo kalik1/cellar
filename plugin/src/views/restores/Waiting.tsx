@@ -11,23 +11,17 @@ import { readItems, usePods, useVelero, VeleroData } from '../../api/velero';
 import { dateTime, listWords, spanWords } from '../../model/format';
 import { labelValue } from '../../model/names';
 import { isRestoreFinal } from '../../model/phase';
-import { gaveUpWaiting, heldBehind, prepareTimeoutMs, waitingFor, WaitingVolume, waitingVolumes, wayOut } from '../../model/restoreWait';
+import { ClaimLists, gaveUpWaiting, heldBehind, nextWords, prepareTimeoutMs, waitingFor, WaitingVolume, waitingVolumes, waitNext, wayOut } from '../../model/restoreWait';
 import { LABELS, Obj, Restore } from '../../model/types';
 import { LinkAction, Notice } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
 import { siblingVmUrl } from '../vms/siblings';
 
+const listsOf = (v: VeleroData, pods?: Obj[] | null): ClaimLists => ({ claims: readItems(v.pvcs), storageClasses: readItems(v.storageClasses), vms: readItems(v.vms), pods });
+
 /** Every download that waits for a pod now, in this cluster. */
 export function waitingNow(v: VeleroData, pods?: Obj[] | null): WaitingVolume[] {
-  return waitingVolumes({
-    downloads: readItems(v.dataDownloads) ?? [],
-    claims: readItems(v.pvcs),
-    storageClasses: readItems(v.storageClasses),
-    vms: readItems(v.vms),
-    pods,
-    veleroNs: v.ns,
-    timeoutMs: prepareTimeoutMs(v.nodeAgents.flags),
-  });
+  return waitingVolumes({ ...listsOf(v, pods), downloads: readItems(v.dataDownloads) ?? [], veleroNs: v.ns, timeoutMs: prepareTimeoutMs(v.nodeAgents.flags) });
 }
 
 /** The nodes with a ready node agent. */
@@ -42,12 +36,15 @@ export function waitsOf(r: Restore, waiting: WaitingVolume[]): WaitingVolume[] {
 
 const target = (d: Obj) => `${d.spec?.targetVolume?.namespace}/${d.spec?.targetVolume?.pvc}`;
 
-function OneWait({ w, now, held }: { w: WaitingVolume; now: number; held: string[] }) {
+function OneWait({ w, now, held }: { w: WaitingVolume; now: number; held: Obj[] }) {
   const t = useTokens();
   const v = useVelero();
   const pods = usePods();
   const podList = readItems(pods);
   const seen = waitingNow(v, podList).find(x => x.name === w.name) ?? w;
+  const timeout = spanWords(w.until - w.since);
+  const next = waitNext(held, listsOf(v, podList));
+  const behind = held.filter(d => !next.some(n => n.name === d.metadata.name)).map(target);
   const link = w.vm ? siblingVmUrl(w.namespace, w.vm.name) : null;
   return (
     <Notice
@@ -62,10 +59,11 @@ function OneWait({ w, now, held }: { w: WaitingVolume; now: number; held: string
       }
     >
       <Box sx={{ maxWidth: '90ch' }}>{wayOut(seen, { vms: !v.vms.forbidden && v.vms.loaded, pods: !!podList })}</Box>
+      {next.length > 0 && <Box sx={{ maxWidth: '90ch', mt: 0.5 }}>{nextWords(next, timeout)}</Box>}
       <Box sx={{ maxWidth: '90ch', mt: 0.5, color: t.muted, fontSize: t.type.small }}>
-        Its storage class ({w.storageClass}) makes the volume only when a pod first uses it, and Velero writes the data back only then. It gives up {dateTime(w.until, now)}, after{' '}
-        {spanWords(w.until - w.since)}: the restore then ends Partially failed, without this volume&apos;s data. The backup stays good.
-        {held.length > 0 && ` Held up behind it: ${listWords(held)}. The node agent${w.node ? ` on ${w.node}` : ''} starts no other download while it waits.`}
+        Its storage class ({w.storageClass}) makes the volume only when a pod first uses it, and Velero writes the data back only then. It gives up on this one {dateTime(w.until, now)}, after{' '}
+        {timeout}: the restore will end Partially failed, without this volume&apos;s data. The backup stays good.
+        {behind.length > 0 && ` Held up behind it: ${listWords(behind)}. The node agent${w.node ? ` on ${w.node}` : ''} starts no other download while it waits.`}
       </Box>
     </Notice>
   );
@@ -85,7 +83,7 @@ export function RestoreWaiting({ r, now }: { r: Restore; now: number }) {
   return (
     <>
       {mine.map(w => (
-        <OneWait key={w.name} w={w} now={now} held={heldBehind([w], downloads, readyAgents(v)).map(target)} />
+        <OneWait key={w.name} w={w} now={now} held={heldBehind([w], downloads, readyAgents(v))} />
       ))}
       {foreign.length > 0 && (
         <Notice tone="warn" title={`Held up behind the restore ${all[0].restore ?? ''}`}>

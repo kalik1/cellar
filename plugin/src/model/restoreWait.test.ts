@@ -1,5 +1,5 @@
 import { BackupObjects, backupObjects } from './backupContents';
-import { bindingOf, gaveUpWaiting, heldBehind, ignoreBindingWords, listsEverything, prepareTimeoutMs, restoreSplits, restoreWaits, splitDiskVms, startsByItself, unsureWords, waitingFor, waitingVolumes, WaitInput, waitWords, wayOut } from './restoreWait';
+import { bindingOf, gaveUpWaiting, heldBehind, ignoreBindingWords, listsEverything, nextWords, prepareTimeoutMs, restoreSplits, restoreWaits, splitDiskVms, startsByItself, unsureWords, waitingFor, waitingVolumes, WaitInput, waitNext, waitWords, wayOut } from './restoreWait';
 import { backup, obj, T } from './testing';
 
 const LVM = obj('StorageClass', 'topolvm-provisioner', { volumeBindingMode: 'WaitForFirstConsumer' });
@@ -165,6 +165,8 @@ describe('before a restore: the storage class and the restore’s own choices', 
       expect(r.unsure.map(x => x.why)).toEqual(['choices']);
     }
     expect(restoreWaits(input({ ...stopped, defaultModifier: true })).unsure[0].why).toBe('choices');
+    // The restore leaves the server's default modifier out.
+    expect(restoreWaits(input({ ...stopped, defaultModifier: true, spec: { ...input(stopped).spec, skipDefaultResourceModifier: true } })).waits).toHaveLength(1);
   });
 });
 
@@ -227,6 +229,19 @@ describe('while a restore waits', () => {
     expect(heldBehind(w, all, [])).toHaveLength(1);
   });
 
+  it('of those, the ones that nothing uses either wait next, each with a time of its own', () => {
+    const all = [dd('d1', 'web-root', 'Accepted'), dd('d2', 'db-root', 'New'), dd('d3', 'old', 'New'), dd('d4', 'data', 'New'), dd('d5', 'on', 'New'), dd('d6', 'ready', 'Prepared', { node: 'n1' })];
+    const lists = { claims: ['db-root', 'old', 'data', 'on'].map(n => claim(n)), storageClasses: [LVM], vms: [vm('db', ['db-root'], { running: false }), vm('up', ['on'], { running: true })], pods: [pod('api-1', ['data'], { phase: 'Pending' })] };
+    const next = waitNext(all.slice(1), lists);
+    expect(next.map(w => w.name)).toEqual(['d2', 'd3']);
+    expect(nextWords(next, '30 minutes')).toBe('Nothing uses shop/db-root, a disk of the VM db and shop/old either: Velero waits for them next, 30 minutes for each. Start the VM shop/db and give shop/old a pod that mounts it now too.');
+    expect(nextWords(next.slice(0, 1), '30 minutes')).toBe('Nothing uses shop/db-root, a disk of the VM db either: Velero waits for it next, another 30 minutes. Start the VM shop/db now too.');
+    expect(nextWords([], '30 minutes')).toBe('');
+    // Without the lists of pods and VMs, nothing is said of a volume that no VM names.
+    expect(waitNext(all.slice(1), { ...lists, pods: null }).map(w => w.name)).toEqual(['d2']);
+    expect(waitNext(all.slice(1), { ...lists, vms: null })).toEqual([]);
+  });
+
   it('what Velero gave up on, and how long it waits', () => {
     const failed = dd('d1', 'web-root', 'Failed', { message: 'error to expose snapshot: error to wait target PVC consumed, shop/web-root: error to wait for PVC: context deadline exceeded' });
     expect(gaveUpWaiting([failed, dd('d2', 'x', 'Failed', { message: 'disk full' })]).map(d => d.metadata.name)).toEqual(['d1']);
@@ -274,7 +289,8 @@ describe('the words', () => {
     );
     expect(w.title).toBe('This restore will wait: nothing uses 3 volumes it brings back');
     expect(w.items).toEqual(['The VM shop-2/web stays stopped after the restore: its disks web-root and web-data.', 'shop-2/old: no pod in the backup uses it.']);
-    expect(w.happens).toMatch(/^The storage class topolvm-provisioner makes a volume only when .* After 30 minutes Velero gives up: the restore ends Partially failed.*The backup stays good\.$/);
+    expect(w.happens).toMatch(/^The storage class topolvm-provisioner makes a volume only when .* Velero gives up on each of them after 30 minutes, and those that the same node takes wait one after the other: only then the restore ends, Partially failed.*The backup stays good\.$/);
+    expect(waitWords([{ ...vol('old'), target: 'shop' }], '30 minutes').happens).toMatch(/After 30 minutes Velero gives up: the restore ends Partially failed, without the data of this volume\./);
     expect(w.todo).toBe('Start the VM shop-2/web while the restore runs, and stop it again when the restore has ended; give shop-2/old a pod that mounts it while the restore runs.');
   });
 

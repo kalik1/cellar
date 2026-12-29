@@ -67,6 +67,19 @@ describe('before a restore', () => {
     expect(screen.queryByRole('button', { name: /Look inside/ })).toBeNull();
   });
 
+  it("the server's default modifier counts only when its ConfigMap exists", () => {
+    v.server = { configMaps: { defaultResourceModifier: 'velero-default-resource-modifiers' } };
+    v.vms = list([stoppedVm]);
+    const resources = { 'v1/Pod': [], 'kubevirt.io/v1/VirtualMachine': ['shop/web'] };
+    const { unmount } = render(<Wizard resources={resources} />);
+    expect(screen.getByText('This restore will wait: nothing uses 1 volume it brings back')).toBeTruthy();
+    unmount();
+    v.configMaps = list([...v.configMaps.items, { metadata: meta('velero-default-resource-modifiers', 'velero'), data: { 'm.yaml': 'version: v1' } }]);
+    render(<Wizard resources={resources} />);
+    expect(screen.queryByText(/will wait/)).toBeNull();
+    expect(screen.getByText(/also the server's default one\), so Cellar cannot tell/)).toBeTruthy();
+  });
+
   it('a pod that is gone: says it cannot tell, and looks inside the backup only when asked', async () => {
     files.contents = async () => ({ bytes: { pods: [], claims: [], vms: [], workloads: [] } });
     render(<Wizard resources={{ 'v1/Pod': ['shop/api-1'] }} />);
@@ -115,18 +128,30 @@ describe('before a restore', () => {
 describe('a restore that runs', () => {
   const restore = (phase: string) => ({ metadata: { name: 'r1' }, status: { phase } }) as any;
   const now = Date.parse('2026-12-29T10:05:00Z');
+  const podOf = (claim: string) => ({ metadata: meta('api-1'), spec: { volumes: [{ persistentVolumeClaim: { claimName: claim } }] }, status: { phase: 'Pending' } });
   const pending = (name: string) => ({ metadata: meta(name), spec: { storageClassName: 'topolvm-provisioner' }, status: { phase: 'Pending' } });
 
   it('says which volume it waits for, of which VM, the way out, the deadline and what is held up', () => {
     v.vms = list([stoppedVm]);
     v.pvcs = list([pending('web-root'), pending('data')]);
+    v.pods = list([podOf('data')]);
     v.dataDownloads = list([download('d1', 'web-root', { phase: 'Accepted', acceptedByNode: 'n1', acceptedTimestamp: '2026-12-29T10:00:00Z' }), download('d2', 'data', {})]);
     render(<RestoreWaiting r={restore('WaitingForPluginOperations')} now={now} />);
     expect(screen.getByText('Waiting for something to use shop/web-root, a disk of the VM web')).toBeTruthy();
     expect(screen.getByText(/^The VM web is stopped, so nothing uses its disk\. Start it/)).toBeTruthy();
-    expect(screen.getByText(/after 30 minutes: the restore then ends Partially failed.*Held up behind it: shop\/data\. The node agent on n1 starts no other download/)).toBeTruthy();
+    expect(screen.getByText(/after 30 minutes: the restore will end Partially failed.*Held up behind it: shop\/data\. The node agent on n1 starts no other download/)).toBeTruthy();
     // Cellar starts nothing itself.
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('names the volumes that wait after it, and what to do for them now', () => {
+    v.vms = list([stoppedVm]);
+    v.pvcs = list([pending('old'), pending('web-root'), pending('data')]);
+    v.pods = list([podOf('data')]);
+    v.dataDownloads = list([download('d1', 'old', { phase: 'Accepted', acceptedByNode: 'n1', acceptedTimestamp: '2026-12-29T10:00:00Z' }), download('d2', 'web-root', {}), download('d3', 'data', {})]);
+    render(<RestoreWaiting r={restore('WaitingForPluginOperations')} now={now} />);
+    expect(screen.getByText('Nothing uses shop/web-root, a disk of the VM web either: Velero waits for it next, another 30 minutes. Start the VM shop/web now too.')).toBeTruthy();
+    expect(screen.getByText(/Held up behind it: shop\/data\. The node agent/)).toBeTruthy();
   });
 
   it('nothing while it copies, and after the end only what Velero gave up on', () => {
