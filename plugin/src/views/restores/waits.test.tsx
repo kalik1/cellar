@@ -154,6 +154,18 @@ describe('a restore that runs', () => {
     expect(screen.getByText(/Held up behind it: shop\/data\. The node agent/)).toBeTruthy();
   });
 
+  it('every node agent waits: says once what none took, and with each what stands ready on its node', () => {
+    const agent = (node: string) => ({ ...v.nodeAgentPods.items[0], metadata: meta(`na-${node}`, 'velero'), spec: { nodeName: node } });
+    v.nodeAgentPods = list([agent('n1'), agent('n2')]);
+    v.pvcs = list([pending('a'), pending('b'), pending('web-root')]);
+    v.vms = list([stoppedVm]);
+    const accepted = (node: string, at: string) => ({ phase: 'Accepted', acceptedByNode: node, acceptedTimestamp: at });
+    v.dataDownloads = list([download('d1', 'a', accepted('n1', '2026-12-29T10:00:00Z')), download('d2', 'b', accepted('n2', '2026-12-29T10:01:00Z')), download('d3', 'web-root', {}), download('d4', 'data', { phase: 'Prepared', node: 'n2' })]);
+    render(<RestoreWaiting r={restore('WaitingForPluginOperations')} now={now} />);
+    expect(screen.getAllByText(/^Nothing uses shop\/web-root/)).toHaveLength(1);
+    expect(screen.getByText(/Held up behind it: shop\/data\. The node agent on n2 starts/)).toBeTruthy();
+  });
+
   it('nothing while it copies, and after the end only what Velero gave up on', () => {
     v.pvcs = list([pending('web-root')]);
     v.dataDownloads = list([download('d1', 'web-root', { phase: 'InProgress', node: 'n1' })]);

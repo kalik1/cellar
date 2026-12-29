@@ -75,15 +75,17 @@ export function RestoreWaiting({ r, now }: { r: Restore; now: number }) {
   const downloads = readItems(v.dataDownloads) ?? [];
   const all = waitingNow(v);
   const mine = waitsOf(r, all);
+  const behind = heldBehind(all, downloads, readyAgents(v));
   const label = labelValue(r.metadata.name);
   const own = downloads.filter(d => d.metadata.labels?.[LABELS.restoreName] === label);
   const lost = gaveUpWaiting(own);
   // Held up by another restore's wait: said once, with what it waits for.
-  const foreign = isRestoreFinal(r) || mine.length ? [] : heldBehind(all, own, readyAgents(v));
+  const foreign = isRestoreFinal(r) || mine.length ? [] : behind.filter(d => own.includes(d));
   return (
     <>
-      {mine.map(w => (
-        <OneWait key={w.name} w={w} now={now} held={heldBehind([w], downloads, readyAgents(v))} />
+      {mine.map((w, i) => (
+        // Ready on its node; those no node agent took yet (every one waits) are said once.
+        <OneWait key={w.name} w={w} now={now} held={behind.filter(d => (d.status?.phase === 'Prepared' ? d.status.node === w.node : i === 0))} />
       ))}
       {foreign.length > 0 && (
         <Notice tone="warn" title={`Held up behind the restore ${all[0].restore ?? ''}`}>
