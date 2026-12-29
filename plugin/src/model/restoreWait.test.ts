@@ -234,8 +234,8 @@ describe('while a restore waits', () => {
     const lists = { claims: ['db-root', 'old', 'data', 'on'].map(n => claim(n)), storageClasses: [LVM], vms: [vm('db', ['db-root'], { running: false }), vm('up', ['on'], { running: true })], pods: [pod('api-1', ['data'], { phase: 'Pending' })] };
     const next = waitNext(all.slice(1), lists);
     expect(next.map(w => w.name)).toEqual(['d2', 'd3']);
-    expect(nextWords(next, '30 minutes')).toBe('Nothing uses shop/db-root, a disk of the VM db and shop/old either: Velero waits for them next, 30 minutes for each. Start the VM shop/db and give shop/old a pod that mounts it now too.');
-    expect(nextWords(next.slice(0, 1), '30 minutes')).toBe('Nothing uses shop/db-root, a disk of the VM db either: Velero waits for it next, another 30 minutes. Start the VM shop/db now too.');
+    expect(nextWords(next, '30 minutes')).toBe('Nothing uses shop/db-root (a disk of the VM db) and shop/old either: Velero waits for them next, 30 minutes for each. Start the VM shop/db and give shop/old a pod that mounts it now too.');
+    expect(nextWords(next.slice(0, 1), '30 minutes')).toBe('Nothing uses shop/db-root (a disk of the VM db) either: Velero waits for it next, another 30 minutes. Start the VM shop/db now too.');
     expect(nextWords([], '30 minutes')).toBe('');
     // Without the lists of pods and VMs, nothing is said of a volume that no VM names.
     expect(waitNext(all.slice(1), { ...lists, pods: null }).map(w => w.name)).toEqual(['d2']);

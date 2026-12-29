@@ -150,7 +150,7 @@ describe('a restore that runs', () => {
     v.pods = list([podOf('data')]);
     v.dataDownloads = list([download('d1', 'old', { phase: 'Accepted', acceptedByNode: 'n1', acceptedTimestamp: '2026-12-29T10:00:00Z' }), download('d2', 'web-root', {}), download('d3', 'data', {})]);
     render(<RestoreWaiting r={restore('WaitingForPluginOperations')} now={now} />);
-    expect(screen.getByText('Nothing uses shop/web-root, a disk of the VM web either: Velero waits for it next, another 30 minutes. Start the VM shop/web now too.')).toBeTruthy();
+    expect(screen.getByText('Nothing uses shop/web-root (a disk of the VM web) either: Velero waits for it next, another 30 minutes. Start the VM shop/web now too.')).toBeTruthy();
     expect(screen.getByText(/Held up behind it: shop\/data\. The node agent/)).toBeTruthy();
   });
 

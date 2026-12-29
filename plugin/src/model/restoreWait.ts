@@ -493,5 +493,6 @@ export function nextWords(next: NextWait[], timeout: string): string {
   const vms = uniq(next.filter(w => w.vm).map(w => `${w.namespace}/${w.vm!.name}`));
   const loose = next.filter(w => !w.vm);
   const steps = [vms.length ? `start ${theVms(vms)}` : '', loose.length ? `give ${listWords(loose.map(claimId))} a pod that mounts ${loose.length === 1 ? 'it' : 'them'}` : ''].filter(Boolean);
-  return `Nothing uses ${listWords(next.map(waitingFor))} either: Velero waits for ${one ? 'it' : 'them'} next, ${one ? `another ${timeout}` : `${timeout} for each`}. ${upperFirst(steps.join(' and '))} now too.`;
+  const names = next.map(w => `${w.namespace}/${w.pvc}${w.vm ? ` (a disk of the VM ${w.vm.name})` : w.app ? ` (a volume of ${w.app})` : ''}`);
+  return `Nothing uses ${listWords(names)} either: Velero waits for ${one ? 'it' : 'them'} next, ${one ? `another ${timeout}` : `${timeout} for each`}. ${upperFirst(steps.join(' and '))} now too.`;
 }
